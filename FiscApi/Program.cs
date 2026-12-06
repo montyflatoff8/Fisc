@@ -137,6 +137,11 @@ builder.Services.AddSingleton<JwtTokenService>();
 // Service: SCOPED, so a new instance is created for each HTTP request.
 builder.Services.AddScoped<ITransactionService, TransactionService>();
 
+// Receipt photos (Feature 1): files on disk, rules in ReceiptService.
+builder.Services.Configure<ReceiptOptions>(builder.Configuration.GetSection(ReceiptOptions.SectionName));
+builder.Services.AddSingleton<IReceiptStorage, FileReceiptStorage>();
+builder.Services.AddScoped<IReceiptService, ReceiptService>();
+
 var app = builder.Build();
 
 
@@ -201,3 +206,7 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Makes the compiler-generated Program class public, so FiscApi.Tests can start the API
+// in memory with WebApplicationFactory<Program>.
+public partial class Program;

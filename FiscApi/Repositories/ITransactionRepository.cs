@@ -21,4 +21,8 @@ public interface ITransactionRepository
 
     // Returns false if no transaction has this id.
     Task<bool> DeleteAsync(int id, CancellationToken cancellationToken);
+
+    // Records that a receipt was saved (contentType) or removed (null).
+    // Returns false if no transaction has this id.
+    Task<bool> SetReceiptAsync(int id, string? contentType, CancellationToken cancellationToken);
 }

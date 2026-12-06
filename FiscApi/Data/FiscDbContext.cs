@@ -28,6 +28,7 @@ public class FiscDbContext : DbContext
             entity.Property(t => t.Category).HasMaxLength(50);
             entity.Property(t => t.Description).HasMaxLength(100).IsRequired();
             entity.Property(t => t.Notes).HasMaxLength(250);
+            entity.Property(t => t.ReceiptContentType).HasMaxLength(20);
         });
     }
 }

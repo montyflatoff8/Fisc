@@ -1,4 +1,4 @@
-﻿using FiscApi.DTOs;
+using FiscApi.DTOs;
 using FiscApi.Models;
 using FiscApi.Repositories;
 
@@ -10,13 +10,15 @@ namespace FiscApi.Services;
 public class TransactionService : ITransactionService
 {
     private readonly ITransactionRepository _repository;
+    private readonly IReceiptStorage _receipts;
 
     // ILogger<T> is provided by DI automatically; T sets the log "category" (FiscApi.Services.TransactionService).
     private readonly ILogger<TransactionService> _logger;
 
-    public TransactionService(ITransactionRepository repository, ILogger<TransactionService> logger)
+    public TransactionService(ITransactionRepository repository, IReceiptStorage receipts, ILogger<TransactionService> logger)
     {
         _repository = repository;
+        _receipts = receipts;
         _logger = logger;
     }
 
@@ -116,6 +118,9 @@ public class TransactionService : ITransactionService
             _logger.LogWarning("Delete failed: transaction {TransactionId} not found", id);
             return ServiceOutcome.NotFound;
         }
+
+        // A deleted transaction's receipt photo goes with it.
+        _receipts.Delete(id);
 
         _logger.LogInformation("Deleted transaction {TransactionId}", id);
         return ServiceOutcome.Success;

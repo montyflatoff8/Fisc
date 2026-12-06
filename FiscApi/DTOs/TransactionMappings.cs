@@ -1,4 +1,4 @@
-﻿using FiscApi.Models;
+using FiscApi.Models;
 
 namespace FiscApi.DTOs;
 
@@ -30,6 +30,7 @@ public static class TransactionMappings
         Type = t.Type,
         Category = t.Category,
         Description = t.Description,
-        Notes = t.Notes
+        Notes = t.Notes,
+        HasReceipt = t.HasReceipt
     };
 }

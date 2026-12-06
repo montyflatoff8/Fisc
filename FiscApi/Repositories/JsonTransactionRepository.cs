@@ -122,6 +122,9 @@ public class JsonTransactionRepository : ITransactionRepository
             // Server-controlled fields come from the stored record, never from the update.
             transaction.Id = id;
             transaction.CreatedAt = transactions[index].CreatedAt;
+            // The receipt is changed only through SetReceiptAsync, never by a normal edit.
+            transaction.HasReceipt = transactions[index].HasReceipt;
+            transaction.ReceiptContentType = transactions[index].ReceiptContentType;
 
             transactions[index] = transaction;
             await WriteAllAsync(transactions, cancellationToken);
@@ -152,6 +155,33 @@ public class JsonTransactionRepository : ITransactionRepository
                 return false;
             }
 
+            await WriteAllAsync(transactions, cancellationToken);
+            return true;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Records that a receipt was saved (contentType) or removed (null).
+    /// </summary>
+    /// <returns>Returns false if no transaction has this id.</returns>
+    public async Task<bool> SetReceiptAsync(int id, string? contentType, CancellationToken cancellationToken)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            var transactions = await ReadAllAsync(cancellationToken);
+            var transaction = transactions.FirstOrDefault(t => t.Id == id);
+            if (transaction is null)
+            {
+                return false;
+            }
+
+            transaction.HasReceipt = contentType is not null;
+            transaction.ReceiptContentType = contentType;
             await WriteAllAsync(transactions, cancellationToken);
             return true;
         }
