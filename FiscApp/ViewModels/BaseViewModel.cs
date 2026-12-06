@@ -30,6 +30,13 @@ public abstract class BaseViewModel : ObservableObject
     protected Task<string> ShowActionSheetAsync(string title, string cancel, string? destruction, string[] buttons)
         => ActionSheetRequested?.Invoke(title, cancel, destruction, buttons) ?? Task.FromResult(cancel);
 
+    // Yes/No question (Page.DisplayAlertAsync with two buttons). Returns true for the accept button.
+    // Arguments: title, message, accept, cancel.
+    public event Func<string, string, string, string, Task<bool>>? ConfirmRequested;
+
+    protected Task<bool> ShowConfirmAsync(string title, string message, string accept, string cancel)
+        => ConfirmRequested?.Invoke(title, message, accept, cancel) ?? Task.FromResult(false);
+
     // Same idea again, for Page.DisplayPromptAsync (a dialog with a text box). Used by the
     // Budget page's "Edit Limit" swipe action. Returns null if the user cancels.
     // Arguments: title, message, initial value.

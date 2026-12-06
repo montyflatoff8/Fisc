@@ -28,5 +28,9 @@
 	</array>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/appicon.appiconset</string>
+	<key>NSCameraUsageDescription</key>
+	<string>FiscApp uses the camera to take photos of receipts.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FiscApp lets you attach a receipt photo from your library.</string>
 </dict>
 </plist>

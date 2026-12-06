@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for FiscApp's offline save and sync (Feature 2).
+    A plain .NET test project can't reference the MAUI app project, so instead it compiles the
+    app's MAUI-free source files directly (the <Compile Include> links below). Those files are
+    the same ones the app builds - nothing is copied.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Moq" Version="4.21.0" />
+    <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\FiscApp\Models\SyncState.cs" Link="App\Models\SyncState.cs" />
+    <Compile Include="..\FiscApp\Models\Api\TransactionDtos.cs" Link="App\Models\Api\TransactionDtos.cs" />
+    <Compile Include="..\FiscApp\Services\Api\ApiResult.cs" Link="App\Services\Api\ApiResult.cs" />
+    <Compile Include="..\FiscApp\Services\Interfaces\ITransactionApiClient.cs" Link="App\Services\Interfaces\ITransactionApiClient.cs" />
+    <Compile Include="..\FiscApp\Services\Interfaces\ILocalTransactionStore.cs" Link="App\Services\Interfaces\ILocalTransactionStore.cs" />
+    <Compile Include="..\FiscApp\Services\Interfaces\ISyncService.cs" Link="App\Services\Interfaces\ISyncService.cs" />
+    <Compile Include="..\FiscApp\Services\Offline\OfflineModels.cs" Link="App\Services\Offline\OfflineModels.cs" />
+    <Compile Include="..\FiscApp\Services\Offline\SyncService.cs" Link="App\Services\Offline\SyncService.cs" />
+    <Compile Include="..\FiscApp\Services\Offline\SqliteLocalTransactionStore.cs" Link="App\Services\Offline\SqliteLocalTransactionStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

@@ -33,6 +33,37 @@ public class Transaction
     // Optional free-text notes the user can attach to a transaction, separate from Description.
     public string? Notes { get; set; }
 
+    // RECEIPT PHOTO (Feature 1)
+    // True when the API has a receipt image for this transaction.
+    public bool HasReceipt { get; set; }
+
+    // A photo on the phone that hasn't been uploaded yet (taken offline, or upload failed).
+    public string? LocalReceiptPath { get; set; }
+
+    public bool ShowReceiptIcon => HasReceipt || LocalReceiptPath is not null;
+
+    // OFFLINE SYNC (Feature 2)
+    // Synced = matches the API. Pending = saved on the phone, waiting to sync.
+    // NeedsAttention = the API rejected the change; the user must edit or discard it.
+    public SyncState SyncState { get; set; } = SyncState.Synced;
+
+    // Why the API rejected the change (only for NeedsAttention).
+    public string? SyncError { get; set; }
+
+    public bool HasSyncStatus => SyncState != SyncState.Synced;
+
+    public string SyncLabel => SyncState switch
+    {
+        SyncState.Pending => "Pending sync",
+        SyncState.NeedsAttention => "Needs attention",
+        _ => string.Empty
+    };
+
+    public Color SyncColor =>
+        SyncState == SyncState.NeedsAttention
+            ? ThemeService.GetColor("DangerColor", Colors.Red)
+            : ThemeService.GetColor("WarningColor", Colors.Orange);
+
     // Convenience properties for binding in the UI
     // "-$12.50" for expenses, "+$12.50" for income.
     public string DisplayAmount =>

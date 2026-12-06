@@ -7,4 +7,5 @@ namespace FiscApp;
 public static class Routes
 {
     public const string Login = "Login";
+    public const string Receipt = "Receipt";
 }

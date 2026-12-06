@@ -13,7 +13,8 @@ public record TransactionDto(
     string Type,          // "Income" or "Expense"
     string? Category,     // a category NAME on the API, a BudgetCategory object in the app
     string Description,
-    string? Notes);
+    string? Notes,
+    bool HasReceipt = false);   // true = GET api/transactions/{id}/receipt returns an image
 
 /// <summary>Body for POST and PUT. No Id or CreatedAt: the server owns those.</summary>
 public record TransactionWriteDto(

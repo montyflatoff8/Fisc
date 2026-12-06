@@ -1,4 +1,4 @@
-﻿using FiscApp.Pages;
+using FiscApp.Pages;
 
 namespace FiscApp
 {
@@ -13,6 +13,7 @@ namespace FiscApp
             // current page). Shell creates them through the DI container, so their constructor
             // parameters (e.g. LoginViewModel) are filled in automatically.
             Routing.RegisterRoute(Routes.Login, typeof(LoginPage));
+            Routing.RegisterRoute(Routes.Receipt, typeof(ReceiptPage));
         }
     }
 }

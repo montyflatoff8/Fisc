@@ -28,7 +28,8 @@ public static class TransactionMappings
                 ? resolveCategory(dto.Category)
                 : null,
             Description = dto.Description,
-            Notes = dto.Notes
+            Notes = dto.Notes,
+            HasReceipt = dto.HasReceipt
         };
     }
 

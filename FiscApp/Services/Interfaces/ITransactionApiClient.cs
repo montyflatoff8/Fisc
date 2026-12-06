@@ -24,4 +24,14 @@ public interface ITransactionApiClient
 
     // DELETE (needs token). 204, or 401 / 404.
     Task<ApiResult> DeleteAsync(int id, CancellationToken cancellationToken = default);
+
+    // RECEIPTS: api/transactions/{id}/receipt
+    // POST (needs token). 204, or 400 (not a JPEG/PNG, too big) / 401 / 404.
+    Task<ApiResult> UploadReceiptAsync(int id, Stream image, string contentType, CancellationToken cancellationToken = default);
+
+    // GET (public). 200 with the image bytes, or 404.
+    Task<ApiResult<byte[]>> GetReceiptAsync(int id, CancellationToken cancellationToken = default);
+
+    // DELETE (needs token). 204, or 401 / 404.
+    Task<ApiResult> DeleteReceiptAsync(int id, CancellationToken cancellationToken = default);
 }
