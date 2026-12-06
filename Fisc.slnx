@@ -3,4 +3,8 @@
   <Project Path="FiscApp/FiscApp.csproj">
     <Deploy Solution="Debug|*" />
   </Project>
+  <Folder Name="/Tests/">
+    <Project Path="FiscApi.Tests/FiscApi.Tests.csproj" />
+    <Project Path="FiscApp.Tests/FiscApp.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -30,4 +30,39 @@ A personal finance tracker built with .NET MAUI (MVVM, CommunityToolkit.Mvvm). T
 | 409 | "Duplicate Transaction" alert |
 | No answer | "Can't reach the API. Is it running?" Pull down on the list to retry |
 
+| No answer while saving or deleting | Saved on the phone instead and synced later (see below) |
+
+## Receipt photos
+
+On the add/edit form, **Take photo** (camera) or **Choose from gallery** attaches a receipt. It's uploaded when you tap Save. Rows with a receipt show **Receipt**: tap it (or long-press → View Receipt) to see it full size.
+
+- The camera permission is asked the first time. If it's refused, the app explains why and offers to open Settings. The gallery needs no permission.
+- With no camera, **Take photo** is hidden. Cancelling the camera or picker changes nothing.
+- Photos are resized to at most 1600 px and compressed before upload (`Services/Receipts/ReceiptPhotoService.cs`).
+
+## Offline save and sync
+
+If there's no network, or the API can't be reached, adding, editing and deleting still work. Changes are saved in a SQLite database on the phone (`fisc.db3`) and marked **Pending sync** in the list. A banner shows how many are waiting, with **Sync now**. When the connection comes back, the app offers to sync.
+
+| During sync | What happens |
+|---|---|
+| Not logged in / token expired | Opens Log in, then carries on syncing. Nothing is lost |
+| 400 or 409 | That change is marked **Needs attention**; long-press it to edit or discard it. The rest still sync |
+| 404 (deleted on the server) | The change is dropped and you're told |
+| Connection drops | Stops safely; the rest sync next time |
+
+| Piece | Job |
+|---|---|
+| `Services/Offline/SyncService.cs` | The queue rules: merges changes, sends them in order, handles each failure |
+| `Services/Offline/SqliteLocalTransactionStore.cs` | SQLite tables: the last list from the API, and the queue |
+| `Services/Offline/ConnectivityService.cs` | Online/offline events (MAUI `Connectivity`) |
+
+To try it on the emulator: swipe down from the top and turn on **Airplane mode** (or just stop FiscApi), make some changes, then turn it off again.
+
+`FiscApp.Tests` (in the repo root) tests the sync rules and the SQLite store on your PC:
+
+```powershell
+dotnet test FiscApp.Tests
+```
+
 Goals and budget categories are stored on the device only. Categories that appear in API data (e.g. `Food`) are added automatically.

@@ -137,6 +137,20 @@ Settings are read **once at startup**, so restart the API after changing any of 
 | PUT | `/api/transactions/{id}` | **Bearer token** | 204 | 400, 401, 404, 409 |
 | DELETE | `/api/transactions/{id}` | **Bearer token** | 204 | 401, 404 |
 
+### Receipts
+
+One receipt photo per transaction. Deleting a transaction also deletes its receipt.
+
+| Method | URL | Auth | Success | Failure codes |
+|---|---|---|---|---|
+| POST | `/api/transactions/{id}/receipt` (`multipart/form-data`, one part named `file`) | **Bearer token** | 204 | 400, 401, 404 |
+| GET | `/api/transactions/{id}/receipt` | Public | 200 with the image (`image/jpeg` or `image/png`) | 404 |
+| DELETE | `/api/transactions/{id}/receipt` | **Bearer token** | 204 | 401, 404 |
+
+**Upload rules (400):** JPEG or PNG only, 5 MB at most, and the file's first bytes must really be that image type. The 400 body uses the `file` key in `errors`.
+
+Images are saved as files in `Data/receipts/` (`Receipts:Folder` in `appsettings.json`, not committed). The database only records `HasReceipt` and the image type (migration `AddReceiptToTransactions`).
+
 ### Authentication
 
 | Method | URL | Body / header | Response |
@@ -158,12 +172,21 @@ Send the token on writes as `Authorization: Bearer <accessToken>`.
 | `category` | string? | Client | Optional, max 50. Cleared for `Income` |
 | `description` | string | Client | Required, 1 – 100 characters |
 | `notes` | string? | Client | Optional, max 250 |
+| `hasReceipt` | bool | Server | `true` when `GET .../receipt` returns an image |
 
 **Business rule (409 Conflict):** no two transactions may share the same **date** (calendar day), **amount**, and **description** (case-insensitive, trimmed). On PUT, the transaction being updated is excluded from the check.
 
 **Validation errors (400)** are RFC 7807 problem details. The `errors` keys are the JSON field names (`description`, `amount`, …).
 
 ---
+
+## Automated tests
+
+`FiscApi.Tests` (in the repo root) has unit tests for `TransactionService`, `ReceiptService` and the receipt rules (with Moq), and integration tests that start the real API in memory with `WebApplicationFactory` and call it over HTTP, including 401s without a token. They use an in-memory repository and a temporary receipts folder, so they never touch your data or need Docker.
+
+```powershell
+dotnet test FiscApi.Tests
+```
 
 ## Testing with Postman
 
