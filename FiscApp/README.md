@@ -1,11 +1,11 @@
 # FiscApp
 
-A personal finance tracker built with .NET MAUI (MVVM, CommunityToolkit.Mvvm). Transactions are stored in SQL Server **through [FiscApi](https://github.com/montyflatoff8/FiscApi)**. The app never connects to the database itself.
+A personal finance tracker built with .NET MAUI (MVVM, CommunityToolkit.Mvvm). Transactions are stored in SQL Server **through [FiscApi](../FiscApi)**. The app never connects to the database itself.
 
 ## Run it
 
-1. **Start FiscApi first** with the `https` profile. Follow its [README](https://github.com/montyflatoff8/FiscApi#run-it-from-a-fresh-clone) (Docker, `.env`, User Secrets, `dotnet run --launch-profile https`).
-2. Open `FiscApp.slnx` in Visual Studio, select an **Android emulator**, and press **F5**.
+1. **Start FiscApi first** with the `https` profile. Follow its [README](../FiscApi/README.md#run-it-from-a-fresh-clone) (Docker, `.env`, User Secrets, `dotnet run --launch-profile https`).
+2. Open `Fisc.slnx` (repo root) in Visual Studio, set **FiscApp** as the startup project, select an **Android emulator**, and press **F5**.
    - Use a **Debug** build. Only Debug builds trust the API's local development certificate.
    - On the emulator the app calls `https://10.0.2.2:7008/` (the emulator's name for your PC). On Windows it calls `https://localhost:7008/`.
 3. Browse transactions without logging in. Tap **Log in** (top right), or try to add, edit, or delete a transaction. Log in as `demo` with the demo password from FiscApi's User Secrets.

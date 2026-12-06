@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="FiscApi/FiscApi.csproj" />
+  <Project Path="FiscApp/FiscApp.csproj">
+    <Deploy Solution="Debug|*" />
+  </Project>
+</Solution>

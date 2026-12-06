@@ -1,0 +1,8 @@
+# Build output and IDE files (FiscApi/.gitignore adds the full Visual Studio list for the API)
+.vs/
+bin/
+obj/
+*.user
+
+# Local secrets: never commit. Copy FiscApi/.env.example to FiscApi/.env instead.
+.env

@@ -4,7 +4,7 @@ Back-end API for **FiscApp**, a personal finance tracker built with .NET MAUI.
 
 - Stores data in a **JSON file** or **SQL Server** (running in Docker). One setting switches between them.
 - **JWT authentication**: anyone can read; creating, editing, and deleting require a token.
-- The MAUI app lives in a separate repo: [montyflatoff8/Intro_Mobile → FiscApp](https://github.com/montyflatoff8/Intro_Mobile/tree/main/FiscApp). It talks to the database **only through this API**.
+- The MAUI app is in [`../FiscApp`](../FiscApp) in this same repo. It talks to the database **only through this API**.
 
 ```
 FiscApp (MAUI, Android emulator)
@@ -33,7 +33,7 @@ FiscApi  ──  TransactionsController → TransactionService → ITransactionR
 
 ## Run it from a fresh clone
 
-All commands run from the repo root (the folder with `FiscApi.csproj`).
+All commands run from the `FiscApi` folder (the one with `FiscApi.csproj`), not the repo root.
 
 ### 1. Trust the HTTPS development certificate (once per PC)
 
@@ -184,10 +184,10 @@ To switch modes, change **both** values and **restart the API**.
 
 ## Running FiscApp
 
-FiscApp is in [montyflatoff8/Intro_Mobile](https://github.com/montyflatoff8/Intro_Mobile/tree/main/FiscApp).
+FiscApp is in [`../FiscApp`](../FiscApp).
 
 1. Start this API with the **https** profile (step 5). The app calls `https://10.0.2.2:7008/` from the Android emulator (`10.0.2.2` is the emulator's name for your PC) and `https://localhost:7008/` on Windows.
-2. Open `FiscApp/FiscApp.slnx` in Visual Studio, choose an **Android emulator**, and press **F5** (a **Debug** build. Only Debug builds trust the local development certificate).
+2. Open `Fisc.slnx` (repo root) in Visual Studio, set **FiscApp** as the startup project, choose an **Android emulator**, and press **F5** (a **Debug** build. Only Debug builds trust the local development certificate).
 3. The transaction list loads without logging in. Adding, editing, or deleting while logged out opens the **Log in** page. Log in as `demo` with your demo password.
 
 ---
