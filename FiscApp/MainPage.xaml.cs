@@ -21,7 +21,9 @@ public partial class MainPage : ContentPage
 
         viewModel.AlertRequested += (title, message, cancel) => DisplayAlertAsync(title, message, cancel);
         viewModel.ActionSheetRequested += (title, cancel, destruction, buttons) =>
-            DisplayActionSheet(title, cancel, destruction, buttons);
+            DisplayActionSheetAsync(title, cancel, destruction, buttons);
+        viewModel.ConfirmRequested += (title, message, accept, cancel) =>
+            DisplayAlertAsync(title, message, accept, cancel);
     }
 
     // Runs on first show AND when navigating back to this page (e.g. after logging in).

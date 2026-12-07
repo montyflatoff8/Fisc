@@ -1,4 +1,4 @@
-﻿namespace FiscApi.DTOs;
+namespace FiscApi.DTOs;
 
 /// <summary>
 /// What the API returns for a transaction, including the server-controlled Id and CreatedAt.
@@ -13,4 +13,7 @@ public class TransactionResponse
     public string? Category { get; init; }
     public string Description { get; init; } = string.Empty;
     public string? Notes { get; init; }
+
+    // True when GET api/transactions/{id}/receipt will return an image.
+    public bool HasReceipt { get; init; }
 }

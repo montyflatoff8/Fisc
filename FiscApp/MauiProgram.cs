@@ -4,6 +4,8 @@ using FiscApp.Services;
 using FiscApp.Services.Api;
 using FiscApp.Services.Auth;
 using FiscApp.Services.Interfaces;
+using FiscApp.Services.Offline;
+using FiscApp.Services.Receipts;
 using FiscApp.ViewModels;
 using LiveChartsCore.SkiaSharpView.Maui;
 using Microsoft.Extensions.Logging;
@@ -47,6 +49,17 @@ namespace FiscApp
             ConfigureApiClient(builder.Services.AddHttpClient<ITransactionApiClient, TransactionApiClient>())
                 .AddHttpMessageHandler<AuthTokenHandler>();
 
+            // RECEIPT PHOTOS (Feature 1): camera, gallery and permissions behind one interface.
+            builder.Services.AddSingleton<IReceiptPhotoService, ReceiptPhotoService>();
+
+            // OFFLINE SAVE + SYNC (Feature 2)
+            // One SQLite database file in the app's private storage, shared by the whole app.
+            builder.Services.AddSingleton<ILocalTransactionStore>(_ =>
+                new SqliteLocalTransactionStore(Path.Combine(FileSystem.AppDataDirectory, "fisc.db3")));
+            // Singleton: the sync queue and its "one sync at a time" lock must be shared.
+            builder.Services.AddSingleton<ISyncService, SyncService>();
+            builder.Services.AddSingleton<IConnectivityService, ConnectivityService>();
+
             // PAGES + VIEWMODELS — transient: a new instance each time one is requested.
             // Shell's ContentTemplate resolves pages through this container; transient guarantees
             // it never receives a page that's already attached to another parent.
@@ -58,6 +71,8 @@ namespace FiscApp
             builder.Services.AddTransient<ReportsViewModel>();
             builder.Services.AddTransient<LoginPage>();
             builder.Services.AddTransient<LoginViewModel>();
+            builder.Services.AddTransient<ReceiptPage>();
+            builder.Services.AddTransient<ReceiptViewModel>();
 
 #if DEBUG
             builder.Logging.AddDebug();

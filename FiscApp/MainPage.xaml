@@ -24,6 +24,7 @@
     <!--  Converter: an error/status Label is only visible when its text isn't empty.  -->
     <ContentPage.Resources>
         <toolkit:IsStringNotNullOrEmptyConverter x:Key="HasText" />
+        <toolkit:InvertedBoolConverter x:Key="Not" />
     </ContentPage.Resources>
 
     <!--  Pull down on the list to reload transactions from the API.  -->
@@ -39,6 +40,28 @@
         <!--  Header: content above the list. Scrolls with it and shares the page's BindingContext.  -->
         <CollectionView.Header>
             <VerticalStackLayout Padding="0,16" Spacing="20">
+
+                <!--  OFFLINE BANNER (Feature 2): offline, and/or changes waiting to sync.  -->
+                <Border IsVisible="{Binding ShowSyncBanner}"
+                        Style="{StaticResource CardStyle}"
+                        Stroke="{StaticResource WarningColor}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label Grid.Column="0"
+                               Text="{Binding SyncBannerText}"
+                               TextColor="{DynamicResource PrimaryTextColor}"
+                               FontSize="14"
+                               VerticalOptions="Center" />
+                        <Grid Grid.Column="1" VerticalOptions="Center">
+                            <Button Text="Sync now"
+                                    Command="{Binding SyncNowCommand}"
+                                    IsVisible="{Binding IsSyncing, Converter={StaticResource Not}}"
+                                    Style="{StaticResource PrimaryButtonStyle}" />
+                            <ActivityIndicator IsRunning="{Binding IsSyncing}"
+                                               IsVisible="{Binding IsSyncing}"
+                                               HeightRequest="24" />
+                        </Grid>
+                    </Grid>
+                </Border>
 
                 <!--  Goals: horizontal list of goal cards  -->
                 <Label Text="Your Goals"
@@ -154,6 +177,35 @@
                                TextColor="{StaticResource DangerColor}"
                                FontSize="12" />
 
+                        <!--  RECEIPT PHOTO (Feature 1)  -->
+                        <Label Text="{Binding ReceiptStatusText}"
+                               FontSize="13"
+                               TextColor="{DynamicResource SecondaryTextColor}" />
+                        <Image Source="{Binding ReceiptPreview}"
+                               IsVisible="{Binding HasReceiptPreview}"
+                               HeightRequest="140"
+                               Aspect="AspectFit"
+                               HorizontalOptions="Start" />
+                        <FlexLayout Wrap="Wrap" JustifyContent="Start">
+                            <!--  Hidden on devices with no camera; the gallery still works.  -->
+                            <Button Text="Take photo"
+                                    Command="{Binding TakeReceiptPhotoCommand}"
+                                    IsVisible="{Binding CanTakePhoto}"
+                                    Margin="0,0,8,8" />
+                            <Button Text="Choose from gallery"
+                                    Command="{Binding ChooseReceiptPhotoCommand}"
+                                    Margin="0,0,8,8" />
+                            <Button Text="View"
+                                    Command="{Binding ViewFormReceiptCommand}"
+                                    IsVisible="{Binding HasFormReceipt}"
+                                    Margin="0,0,8,8" />
+                            <Button Text="Remove"
+                                    Command="{Binding RemoveFormReceiptCommand}"
+                                    IsVisible="{Binding HasFormReceipt}"
+                                    Style="{StaticResource DangerButtonStyle}"
+                                    Margin="0,0,8,8" />
+                        </FlexLayout>
+
                         <!--  API errors that don't belong to a single field above  -->
                         <Label Text="{Binding FormError}"
                                IsVisible="{Binding FormError, Converter={StaticResource HasText}}"
@@ -205,12 +257,31 @@
                             <Label Text="{Binding Date, StringFormat='{0:MMM d, yyyy}'}"
                                    FontSize="12"
                                    TextColor="{DynamicResource SecondaryTextColor}" />
+                            <!--  "Pending sync" / "Needs attention" (Feature 2)  -->
+                            <Label Text="{Binding SyncLabel}"
+                                   IsVisible="{Binding HasSyncStatus}"
+                                   TextColor="{Binding SyncColor}"
+                                   FontAttributes="Bold"
+                                   FontSize="12" />
                         </VerticalStackLayout>
-                        <Label Grid.Column="1"
-                               Text="{Binding DisplayAmount}"
-                               TextColor="{Binding AmountColor}"
-                               FontAttributes="Bold"
-                               VerticalOptions="Center" />
+                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="4">
+                            <Label Text="{Binding DisplayAmount}"
+                                   TextColor="{Binding AmountColor}"
+                                   FontAttributes="Bold"
+                                   HorizontalOptions="End" />
+                            <!--  Receipt marker (Feature 1). Tap to open the photo.  -->
+                            <Label Text="Receipt"
+                                   IsVisible="{Binding ShowReceiptIcon}"
+                                   TextColor="{StaticResource AccentColor}"
+                                   TextDecorations="Underline"
+                                   FontSize="12"
+                                   HorizontalOptions="End">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding Source={x:Reference RootPage}, Path=BindingContext.ViewReceiptCommand}"
+                                                          CommandParameter="{Binding .}" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </VerticalStackLayout>
                     </Grid>
                 </SwipeView>
             </DataTemplate>

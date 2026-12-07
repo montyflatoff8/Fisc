@@ -484,3 +484,6 @@ $RECYCLE.BIN/
 # FiscApi runtime data (not source code)
 Data/*.json
 Data/*.tmp
+
+# Uploaded receipt images (user data, not source code)
+Data/receipts/

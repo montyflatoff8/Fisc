@@ -71,4 +71,18 @@ public class SqlTransactionRepository : ITransactionRepository
         await _context.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    public async Task<bool> SetReceiptAsync(int id, string? contentType, CancellationToken cancellationToken)
+    {
+        var existing = await _context.Transactions.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+        if (existing is null)
+        {
+            return false;
+        }
+
+        existing.HasReceipt = contentType is not null;
+        existing.ReceiptContentType = contentType;
+        await _context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }
