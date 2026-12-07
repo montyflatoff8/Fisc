@@ -62,7 +62,7 @@ dotnet user-secrets set "ConnectionStrings:FiscApi" "Server=127.0.0.1,14334;Data
 dotnet user-secrets set "Authentication:SigningKey" "PASTE_A_RANDOM_32+_CHARACTER_STRING"
 
 # The password for the demo account (username: demo)
-dotnet user-secrets set "Authentication:DemoUser:Password" "CHOOSE_A_DEMO_PASSWORD"
+dotnet user-secrets set "Authentication:DemoUser:Password" "FiscDemo2026!"
 ```
 
 Check them with `dotnet user-secrets list`.
@@ -193,6 +193,16 @@ dotnet test FiscApi.Tests
 1. Import `postman/FiscApi.postman_collection.json` and `postman/FiscApi.Local.postman_environment.json`.
 2. Select the **FiscApi Local** environment and set `password` to your demo password from step 3 (`dotnet user-secrets list`).
 3. Run the collection. **Login** runs first and saves the token. Every other request inherits it from the collection's Bearer auth.
+
+Requests **14–20** cover receipts: upload without a token (401), upload a PNG (204), `hasReceipt` is `true`, download the image, upload a text file pretending to be a JPEG (400), delete the receipt (204), then 404. They upload `postman/receipt-sample.png` and `postman/not-an-image.txt`. In the Postman app, set **Settings → General → Working directory** to the `postman` folder so it can find them.
+
+**From the command line** (Postman CLI), with the API running, from the `postman` folder:
+
+```powershell
+postman collection run FiscApi.postman_collection.json -e FiscApi.Local.postman_environment.json --env-var "password=FiscDemo2026!" --working-dir . --insecure
+```
+
+`--insecure` is needed because the API uses the local development certificate.
 
 The **Create without token** and **Delete without token** tests prove the auth rules. They read the environment's `authEnabled`:
 
