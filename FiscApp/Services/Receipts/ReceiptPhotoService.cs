@@ -1,4 +1,5 @@
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.Services.Receipts;
 
@@ -7,100 +8,173 @@ namespace FiscApp.Services.Receipts;
 /// Permissions for the camera permission. Every photo is shrunk to at most 1600 px and
 /// compressed to JPEG by MediaPicker itself (.NET 10), so uploads stay well under the
 /// API's 5 MB limit, then copied into the app's own folder.
+/// Logs outcomes only - never file paths or image contents.
 /// </summary>
 public class ReceiptPhotoService : IReceiptPhotoService
 {
     private const int MaxDimension = 1600;   // plenty to read a receipt
     private const int JpegQuality = 80;
 
+    private readonly ILogger<ReceiptPhotoService> _logger;
+
+    public ReceiptPhotoService(ILogger<ReceiptPhotoService> logger)
+    {
+        _logger = logger;
+    }
+
     public bool IsCaptureSupported => MediaPicker.Default.IsCaptureSupported;
 
     public async Task<ReceiptPhotoResult> TakePhotoAsync()
     {
+        ReceiptPhotoResult result;
+
         if (!IsCaptureSupported)
         {
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.NotSupported);
+            _logger.LogWarning("Take photo: this device has no camera");
+            result = new ReceiptPhotoResult(ReceiptPhotoStatus.NotSupported);
         }
-
-        // Ask the first time; if the user said no before, Android won't show the prompt again.
-        var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
-        if (status != PermissionStatus.Granted)
+        else
         {
-            status = await Permissions.RequestAsync<Permissions.Camera>();
+            PermissionStatus status = await RequestCameraPermissionAsync();
+
+            if (status != PermissionStatus.Granted)
+            {
+                _logger.LogWarning("Take photo: camera permission is {Status}", status);
+                result = new ReceiptPhotoResult(ReceiptPhotoStatus.PermissionDenied);
+            }
+            else
+            {
+                result = await RunPickerAsync("camera", () =>
+                    MediaPicker.Default.CapturePhotoAsync(CreateOptions("Take a receipt photo")));
+            }
         }
 
-        if (status != PermissionStatus.Granted)
-        {
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.PermissionDenied);
-        }
-
-        return await RunPickerAsync(() => MediaPicker.Default.CapturePhotoAsync(CreateOptions("Take a receipt photo")));
+        return result;
     }
 
     // The Android photo picker needs no storage permission, so there's nothing to ask for here.
     // PickPhotosAsync with SelectionLimit = 1 replaces the older (obsolete) PickPhotoAsync.
-    public Task<ReceiptPhotoResult> PickPhotoAsync() => RunPickerAsync(async () =>
+    public async Task<ReceiptPhotoResult> PickPhotoAsync()
     {
-        var options = CreateOptions("Choose a receipt photo");
-        options.SelectionLimit = 1;
-        var picked = await MediaPicker.Default.PickPhotosAsync(options);
-        return picked?.FirstOrDefault();
-    });
+        ReceiptPhotoResult result = await RunPickerAsync("gallery", async () =>
+        {
+            MediaPickerOptions options = CreateOptions("Choose a receipt photo");
+            options.SelectionLimit = 1;
+            List<FileResult>? picked = await MediaPicker.Default.PickPhotosAsync(options);
+            FileResult? first = picked?.FirstOrDefault();
 
-    public void OpenAppSettings() => AppInfo.Current.ShowSettingsUI();
+            return first;
+        });
 
-    private static MediaPickerOptions CreateOptions(string title) => new()
+        return result;
+    }
+
+    public void OpenAppSettings()
     {
-        Title = title,
-        MaximumWidth = MaxDimension,
-        MaximumHeight = MaxDimension,
-        CompressionQuality = JpegQuality,
-        RotateImage = true   // phone photos come out the right way up
-    };
+        _logger.LogInformation("Opening app settings so the user can allow the camera");
+        AppInfo.Current.ShowSettingsUI();
+    }
 
-    private static async Task<ReceiptPhotoResult> RunPickerAsync(Func<Task<FileResult?>> picker)
+    // Ask the first time; if the user said no before, Android won't show the prompt again.
+    private async Task<PermissionStatus> RequestCameraPermissionAsync()
     {
+        PermissionStatus status = PermissionStatus.Unknown;
+
         try
         {
-            var photo = await picker();
+            status = await Permissions.CheckStatusAsync<Permissions.Camera>();
+            if (status != PermissionStatus.Granted)
+            {
+                status = await Permissions.RequestAsync<Permissions.Camera>();
+            }
+        }
+        catch (PermissionException ex)
+        {
+            // e.g. the permission is missing from AndroidManifest.xml: treat it as denied.
+            _logger.LogError(ex, "Camera permission check failed");
+            status = PermissionStatus.Denied;
+        }
+
+        return status;
+    }
+
+    private static MediaPickerOptions CreateOptions(string title)
+    {
+        MediaPickerOptions options = new MediaPickerOptions
+        {
+            Title = title,
+            MaximumWidth = MaxDimension,
+            MaximumHeight = MaxDimension,
+            CompressionQuality = JpegQuality,
+            RotateImage = true   // phone photos come out the right way up
+        };
+
+        return options;
+    }
+
+    // Runs the camera or gallery and turns every outcome (including the user backing out)
+    // into a ReceiptPhotoResult. source is "camera" or "gallery", for the logs.
+    private async Task<ReceiptPhotoResult> RunPickerAsync(string source, Func<Task<FileResult?>> picker)
+    {
+        ReceiptPhotoResult result;
+
+        try
+        {
+            FileResult? photo = await picker();
+
             if (photo is null)
             {
-                return ReceiptPhotoResult.Cancelled;
+                _logger.LogDebug("Receipt photo from {Source} cancelled", source);
+                result = ReceiptPhotoResult.Cancelled;
             }
-
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.Success, await CopyToAppStorageAsync(photo));
+            else
+            {
+                string path = await CopyToAppStorageAsync(photo);
+                _logger.LogInformation("Receipt photo from {Source} saved on the phone", source);
+                result = new ReceiptPhotoResult(ReceiptPhotoStatus.Success, path);
+            }
         }
-        catch (PermissionException)
+        catch (PermissionException ex)
         {
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.PermissionDenied);
+            _logger.LogWarning(ex, "Receipt photo from {Source}: permission denied", source);
+            result = new ReceiptPhotoResult(ReceiptPhotoStatus.PermissionDenied);
         }
-        catch (FeatureNotSupportedException)
+        catch (FeatureNotSupportedException ex)
         {
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.NotSupported);
+            _logger.LogWarning(ex, "Receipt photo from {Source}: not supported on this device", source);
+            result = new ReceiptPhotoResult(ReceiptPhotoStatus.NotSupported);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
-            return ReceiptPhotoResult.Cancelled;
+            _logger.LogDebug(ex, "Receipt photo from {Source} cancelled", source);
+            result = ReceiptPhotoResult.Cancelled;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            return new ReceiptPhotoResult(ReceiptPhotoStatus.Failed, Error: ex.Message);
+            _logger.LogError(ex, "Receipt photo from {Source} failed", source);
+            result = new ReceiptPhotoResult(ReceiptPhotoStatus.Failed, Error: "The photo couldn't be saved. Please try again.");
         }
+
+        return result;
     }
 
     // The picker's file may live in a temporary cache that Android clears, so keep our own copy
     // until it has been uploaded. SyncService deletes it after a successful upload.
+    // File errors are caught and logged by RunPickerAsync.
     private static async Task<string> CopyToAppStorageAsync(FileResult photo)
     {
-        var folder = Path.Combine(FileSystem.AppDataDirectory, "receipts");
+        string folder = Path.Combine(FileSystem.AppDataDirectory, "receipts");
         Directory.CreateDirectory(folder);
 
-        var extension = photo.ContentType == "image/png" ? ".png" : ".jpg";
-        var path = Path.Combine(folder, $"{Guid.NewGuid():N}{extension}");
+        string extension = photo.ContentType == "image/png"
+            ? ".png"
+            : ".jpg";
+        string path = Path.Combine(folder, $"{Guid.NewGuid():N}{extension}");
 
-        await using var source = await photo.OpenReadAsync();
-        await using var target = File.Create(path);
+        await using Stream source = await photo.OpenReadAsync();
+        await using FileStream target = File.Create(path);
         await source.CopyToAsync(target);
+
         return path;
     }
 }

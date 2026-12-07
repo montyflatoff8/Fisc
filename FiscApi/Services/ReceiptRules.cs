@@ -4,6 +4,7 @@ namespace FiscApi.Services;
 /// Business rules for receipt uploads, kept in one static class so they're easy to unit test.
 /// Only JPEG and PNG are accepted, and the file's first bytes must really be that format
 /// (a renamed .exe with "image/jpeg" in its header is rejected).
+/// Pure code: no I/O, so no logging or try/catch here. ReceiptService logs the outcome.
 /// </summary>
 public static class ReceiptRules
 {
@@ -18,6 +19,7 @@ public static class ReceiptRules
 
     /// <summary>
     /// Returns null when the upload is acceptable, otherwise a message safe to show the user.
+    /// The checks run in order and the first one that fails sets the message.
     /// </summary>
     /// <param name="contentType">The Content-Type of the uploaded file part.</param>
     /// <param name="length">The file size in bytes.</param>
@@ -25,38 +27,55 @@ public static class ReceiptRules
     /// <param name="maxBytes">The largest file allowed.</param>
     public static string? Validate(string? contentType, long length, ReadOnlySpan<byte> header, long maxBytes)
     {
+        string? error = null;
+        string? type = NormalizeContentType(contentType);
+
         if (length <= 0)
         {
-            return "The receipt file is empty.";
+            error = "The receipt file is empty.";
         }
-
-        if (length > maxBytes)
+        else if (length > maxBytes)
         {
-            return $"The receipt must be {maxBytes / (1024 * 1024)} MB or smaller.";
+            error = $"The receipt must be {maxBytes / (1024 * 1024)} MB or smaller.";
         }
-
-        var type = NormalizeContentType(contentType);
-        if (type is null)
+        else if (type is null)
         {
-            return "The receipt must be a JPEG or PNG image.";
+            error = "The receipt must be a JPEG or PNG image.";
         }
-
-        var signature = type == Jpeg ? JpegSignature : PngSignature;
-        if (!header.StartsWith(signature))
+        else
         {
-            return "The file content doesn't match its image type.";
+            byte[] signature = type == Jpeg
+                ? JpegSignature
+                : PngSignature;
+
+            if (!header.StartsWith(signature))
+            {
+                error = "The file content doesn't match its image type.";
+            }
         }
 
-        return null;
+        return error;
     }
 
     /// <summary>"image/jpeg", "image/jpg" or "image/png" (any case) to the stored form; anything else to null.</summary>
-    public static string? NormalizeContentType(string? contentType) => contentType?.Trim().ToLowerInvariant() switch
+    public static string? NormalizeContentType(string? contentType)
     {
-        "image/jpeg" or "image/jpg" => Jpeg,
-        "image/png" => Png,
-        _ => null
-    };
+        string? normalized = contentType?.Trim().ToLowerInvariant() switch
+        {
+            "image/jpeg" or "image/jpg" => Jpeg,
+            "image/png" => Png,
+            _ => null
+        };
 
-    public static string FileExtension(string contentType) => contentType == Png ? ".png" : ".jpg";
+        return normalized;
+    }
+
+    public static string FileExtension(string contentType)
+    {
+        string extension = contentType == Png
+            ? ".png"
+            : ".jpg";
+
+        return extension;
+    }
 }

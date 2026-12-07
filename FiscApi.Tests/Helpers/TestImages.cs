@@ -18,8 +18,10 @@ public static class TestImages
     /// <summary>multipart/form-data with one part named "file", the same shape FiscApp sends.</summary>
     public static MultipartFormDataContent Form(byte[] bytes, string contentType, string fileName = "receipt.jpg")
     {
-        var file = new ByteArrayContent(bytes);
+        ByteArrayContent file = new ByteArrayContent(bytes);
         file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-        return new MultipartFormDataContent { { file, "file", fileName } };
+        MultipartFormDataContent form = new MultipartFormDataContent { { file, "file", fileName } };
+
+        return form;
     }
 }

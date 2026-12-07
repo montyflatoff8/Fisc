@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
 
 namespace FiscApp.Services;
@@ -23,16 +24,22 @@ public class ThemeService
     private const int NightStartHour = 20;
     private const int NightEndHour = 6;
 
+    private readonly ILogger<ThemeService> logger;
     private IDispatcherTimer? timer;
+
+    // Has Apply() run at least once? Used so the very first call always writes the colors.
+    private bool initialized;
+
+    public ThemeService(ILogger<ThemeService> logger)
+    {
+        this.logger = logger;
+    }
 
     /// <summary>True while the night (dark, low-glare) palette is active.</summary>
     public bool IsNight { get; private set; }
 
     /// <summary>Raised after the palette flips between day and night.</summary>
     public event EventHandler? ThemeChanged;
-
-    // Has Apply() run at least once? Used so the very first call always writes the colors.
-    private bool initialized;
 
     /// <summary>
     /// Applies the correct palette now, then re-checks every 5 minutes so the theme flips live
@@ -44,31 +51,44 @@ public class ThemeService
 
         timer = dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMinutes(5);
-        timer.Tick += (_, _) => Apply();
+        timer.Tick += (_, _) =>
+        {
+            Apply();
+        };
         timer.Start();
     }
 
     /// <summary>Checks the clock and swaps the dynamic colors if day/night has changed.</summary>
     public void Apply()
     {
-        var hour = DateTime.Now.Hour;
-        var isNight = hour >= NightStartHour || hour < NightEndHour;
+        int hour = DateTime.Now.Hour;
+        bool isNight = hour >= NightStartHour || hour < NightEndHour;
+        ResourceDictionary? resources = Application.Current?.Resources;
 
         // Nothing to do if we're still in the same period as the last check.
         if (initialized && isNight == IsNight)
         {
-            return;
+            logger.LogDebug("Theme check: no change");
         }
-
-        initialized = true;
-        IsNight = isNight;
-
-        var resources = Application.Current?.Resources;
-        if (resources is null)
+        else if (resources is null)
         {
-            return;
+            logger.LogWarning("Theme check: application resources aren't available yet");
         }
+        else
+        {
+            initialized = true;
+            IsNight = isNight;
+            WritePalette(resources, isNight);
+            logger.LogInformation("Switched to the {Palette} palette", isNight
+                ? "night"
+                : "day");
 
+            ThemeChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static void WritePalette(ResourceDictionary resources, bool isNight)
+    {
         if (isNight)
         {
             // Dark, low-contrast palette to reduce eye strain at night.
@@ -87,8 +107,6 @@ public class ThemeService
             resources["SecondaryTextColor"] = Color.FromArgb("#6E6E6E");
             resources["DividerColor"] = Color.FromArgb("#E0E0E0");
         }
-
-        ThemeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -99,13 +117,15 @@ public class ThemeService
     /// </summary>
     public static Color GetColor(string key, Color fallback)
     {
+        Color result = fallback;
+
         if (Application.Current?.Resources is { } resources
-            && resources.TryGetValue(key, out var value)
+            && resources.TryGetValue(key, out object? value)
             && value is Color color)
         {
-            return color;
+            result = color;
         }
 
-        return fallback;
+        return result;
     }
 }

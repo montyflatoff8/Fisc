@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FiscApp.Services.Api;
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.ViewModels;
 
@@ -10,6 +12,7 @@ namespace FiscApp.ViewModels;
 public partial class ReceiptViewModel : BaseViewModel, IQueryAttributable
 {
     private readonly ITransactionApiClient api;
+    private readonly ILogger<ReceiptViewModel> logger;
 
     [ObservableProperty]
     private ImageSource? image;
@@ -21,26 +24,37 @@ public partial class ReceiptViewModel : BaseViewModel, IQueryAttributable
     [ObservableProperty]
     private string errorMessage = string.Empty;
 
-    public ReceiptViewModel(ITransactionApiClient api)
+    public ReceiptViewModel(ITransactionApiClient api, ILogger<ReceiptViewModel> logger)
     {
         this.api = api;
+        this.logger = logger;
     }
 
     public async void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        // async void is acceptable here: Shell calls this method and can't await it, and every
-        // failure is caught below and shown on the page.
-        if (query.TryGetValue("path", out var pathValue) && pathValue?.ToString() is { Length: > 0 } path)
+        // async void is acceptable here: Shell calls this method and can't await it.
+        // Entry guard for the receipt viewer: nothing may escape an async void and crash the app.
+        try
         {
-            ShowLocalFile(path);
+            if (query.TryGetValue("path", out object? pathValue) && pathValue?.ToString() is { Length: > 0 } path)
+            {
+                ShowLocalFile(path);
+            }
+            else if (query.TryGetValue("id", out object? idValue) && int.TryParse(idValue?.ToString(), out int id))
+            {
+                await DownloadAsync(id);
+            }
+            else
+            {
+                logger.LogWarning("Receipt page opened without a receipt to show");
+                ErrorMessage = "No receipt to show.";
+            }
         }
-        else if (query.TryGetValue("id", out var idValue) && int.TryParse(idValue?.ToString(), out var id))
+        catch (Exception ex)
         {
-            await DownloadAsync(id);
-        }
-        else
-        {
-            ErrorMessage = "No receipt to show.";
+            logger.LogError(ex, "Receipt page failed to load");
+            IsLoading = false;
+            ErrorMessage = "The receipt couldn't be shown. Please try again.";
         }
     }
 
@@ -48,10 +62,12 @@ public partial class ReceiptViewModel : BaseViewModel, IQueryAttributable
     {
         if (File.Exists(path))
         {
+            logger.LogDebug("Showing a receipt photo stored on the phone");
             Image = ImageSource.FromFile(path);
         }
         else
         {
+            logger.LogWarning("Receipt photo is no longer on the phone");
             ErrorMessage = "This photo is no longer on the phone.";
         }
     }
@@ -62,14 +78,23 @@ public partial class ReceiptViewModel : BaseViewModel, IQueryAttributable
         ErrorMessage = string.Empty;
         try
         {
-            var result = await api.GetReceiptAsync(id);
+            ApiResult<byte[]> result = await api.GetReceiptAsync(id);
             if (result.IsSuccess && result.Value is { Length: > 0 } bytes)
             {
+                logger.LogDebug("Downloaded receipt for transaction {TransactionId}", id);
+
                 // A new MemoryStream each time the image asks, as ImageSource.FromStream expects.
-                Image = ImageSource.FromStream(() => new MemoryStream(bytes));
+                Image = ImageSource.FromStream(() =>
+                {
+                    MemoryStream stream = new MemoryStream(bytes);
+
+                    return stream;
+                });
             }
             else
             {
+                logger.LogWarning("Receipt download for transaction {TransactionId} failed with status {StatusCode}",
+                    id, result.StatusCode);
                 ErrorMessage = result.IsNotFound
                     ? "This transaction has no receipt any more."
                     : result.ErrorMessage;
@@ -77,6 +102,7 @@ public partial class ReceiptViewModel : BaseViewModel, IQueryAttributable
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
+            logger.LogWarning(ex, "Receipt download for transaction {TransactionId}: API unreachable", id);
             ErrorMessage = "You're offline. Receipts that are already uploaded can be viewed once you're back online.";
         }
         finally

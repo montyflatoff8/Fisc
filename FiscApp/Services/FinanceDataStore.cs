@@ -2,17 +2,21 @@ using System.Collections.ObjectModel;
 using FiscApp.Events;
 using FiscApp.Models;
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.Services
 {
     /// <summary>
     /// Default in-memory implementation of IFinanceDataStore, registered as a singleton so every ViewModel shares the same data.
+    /// Logs counts only - never descriptions, amounts or category names.
     /// </summary>
     public class FinanceDataStore : IFinanceDataStore
     {
-        public ObservableCollection<FinancialGoal> Goals { get; } = new();
-        public ObservableCollection<Transaction> Transactions { get; } = new();
-        public ObservableCollection<BudgetCategory> Categories { get; } = new();
+        private readonly ILogger<FinanceDataStore> logger;
+
+        public ObservableCollection<FinancialGoal> Goals { get; } = new ObservableCollection<FinancialGoal>();
+        public ObservableCollection<Transaction> Transactions { get; } = new ObservableCollection<Transaction>();
+        public ObservableCollection<BudgetCategory> Categories { get; } = new ObservableCollection<BudgetCategory>();
 
         // Custom events (see Events/TransactionEvents.cs). Raised here, in the store, rather than
         // in a page's code-behind, so that ANY future subscriber — not just MainPage — can react
@@ -21,8 +25,9 @@ namespace FiscApp.Services
         public event EventHandler<TransactionDeletedEvent>? TransactionDeleted;
         public event EventHandler<TransactionEditRequestedEvent>? TransactionEditRequested;
 
-        public FinanceDataStore()
+        public FinanceDataStore(ILogger<FinanceDataStore> logger)
         {
+            this.logger = logger;
             SeedSampleData();
         }
 
@@ -36,6 +41,7 @@ namespace FiscApp.Services
 
             Categories.Add(new BudgetCategory("Groceries", 400.00m));
             Categories.Add(new BudgetCategory("Entertainment", 200.00m));
+            logger.LogDebug("Seeded {GoalCount} goals and {CategoryCount} categories", Goals.Count, Categories.Count);
         }
 
         /// <summary>
@@ -46,10 +52,12 @@ namespace FiscApp.Services
         public void ReplaceTransactions(IEnumerable<Transaction> transactions)
         {
             Transactions.Clear();
-            foreach (var transaction in transactions)
+            foreach (Transaction transaction in transactions)
             {
                 Transactions.Add(transaction);
             }
+
+            logger.LogDebug("Showing {Count} transactions", Transactions.Count);
         }
 
         /// <summary>
@@ -59,15 +67,17 @@ namespace FiscApp.Services
         /// </summary>
         public BudgetCategory ResolveCategory(string name)
         {
-            var existing = Categories.FirstOrDefault(c => string.Equals(c.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (existing is not null)
+            BudgetCategory? category = Categories.FirstOrDefault(c =>
+                string.Equals(c.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (category is null)
             {
-                return existing;
+                category = new BudgetCategory(name.Trim(), 0m);
+                Categories.Add(category);
+                logger.LogInformation("Added a category found in the API data; {Count} categories now", Categories.Count);
             }
 
-            var created = new BudgetCategory(name.Trim(), 0m);
-            Categories.Add(created);
-            return created;
+            return category;
         }
 
         /// <summary>
@@ -78,13 +88,16 @@ namespace FiscApp.Services
         /// </summary>
         public decimal GetSpentAmount(BudgetCategory category, DateTime month)
         {
-            return Transactions
+            decimal spent = Transactions
                 .Where(t =>
                     t.Type == TransactionType.Expense &&
                     t.Category == category &&
                     t.Date.Year == month.Year &&
                     t.Date.Month == month.Month)
-                .Sum(t => t.Amount);
+                .Sum(t =>
+                    t.Amount);
+
+            return spent;
         }
 
         /// <summary>
@@ -95,7 +108,10 @@ namespace FiscApp.Services
         /// </summary>
         public bool CategoryHasTransactions(BudgetCategory category)
         {
-            return Transactions.Any(t => t.Category == category);
+            bool inUse = Transactions.Any(t =>
+                t.Category == category);
+
+            return inUse;
         }
 
         /// <summary>

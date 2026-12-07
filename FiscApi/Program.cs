@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using AuthenticationOptions = FiscApi.Configuration.AuthenticationOptions;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 
 // ---------- SERVICES (dependency injection) ----------
@@ -33,13 +33,13 @@ builder.Services.AddProblemDetails();
 
 // Repository: picked ONCE here from appsettings ("DataSource:Provider"). Nothing else in the
 // app knows which storage is active; everything depends on ITransactionRepository.
-var dataSourceOptions = builder.Configuration.GetSection(DataSourceOptions.SectionName).Get<DataSourceOptions>()
+DataSourceOptions dataSourceOptions = builder.Configuration.GetSection(DataSourceOptions.SectionName).Get<DataSourceOptions>()
     ?? new DataSourceOptions();
 
 if (dataSourceOptions.Provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
 {
     // The connection string holds the SA password, so it lives in User Secrets, not appsettings.
-    var connectionString = builder.Configuration.GetConnectionString("FiscApi")
+    string connectionString = builder.Configuration.GetConnectionString("FiscApi")
         ?? throw new InvalidOperationException(
             "ConnectionStrings:FiscApi is required when DataSource:Provider is SqlServer. Set it with dotnet user-secrets (see README).");
 
@@ -47,11 +47,18 @@ if (dataSourceOptions.Provider.Equals("SqlServer", StringComparison.OrdinalIgnor
     // so F5 / dotnet run is the only command you need. Turn off with DataSource:AutoStartDocker=false.
     if (builder.Environment.IsDevelopment() && dataSourceOptions.AutoStartDocker)
     {
-        DockerBootstrap.EnsureSqlContainer(builder.Environment.ContentRootPath);
+        // app.Logger doesn't exist yet this early, so a small console logger is made just for this step.
+        using ILoggerFactory startupLoggerFactory = LoggerFactory.Create(logging =>
+        {
+            logging.AddConsole();
+        });
+        ILogger dockerLogger = startupLoggerFactory.CreateLogger(typeof(DockerBootstrap));
+        DockerBootstrap.EnsureSqlContainer(builder.Environment.ContentRootPath, dockerLogger);
     }
 
     builder.Services.AddDbContext<FiscDbContext>(options =>
-        options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+        options.UseSqlServer(connectionString, sql =>
+            sql.EnableRetryOnFailure()));
 
     // SCOPED: DbContext is one-per-request, so the repository that uses it must be too.
     builder.Services.AddScoped<ITransactionRepository, SqlTransactionRepository>();
@@ -70,7 +77,7 @@ else
 
 // ---------- AUTHENTICATION (who are you?) + AUTHORIZATION (are you allowed?) ----------
 
-var authOptions = builder.Configuration.GetSection(AuthenticationOptions.SectionName).Get<AuthenticationOptions>()
+AuthenticationOptions authOptions = builder.Configuration.GetSection(AuthenticationOptions.SectionName).Get<AuthenticationOptions>()
     ?? new AuthenticationOptions();
 builder.Services.Configure<AuthenticationOptions>(builder.Configuration.GetSection(AuthenticationOptions.SectionName));
 
@@ -125,7 +132,8 @@ builder.Services.AddAuthorization(options =>
         }
         else
         {
-            policy.RequireAssertion(_ => true);
+            policy.RequireAssertion(_ =>
+                true);
         }
     });
 });
@@ -142,7 +150,7 @@ builder.Services.Configure<ReceiptOptions>(builder.Configuration.GetSection(Rece
 builder.Services.AddSingleton<IReceiptStorage, FileReceiptStorage>();
 builder.Services.AddScoped<IReceiptService, ReceiptService>();
 
-var app = builder.Build();
+WebApplication app = builder.Build();
 
 
 // ---------- STARTUP LOG (what is this instance actually running with?) ----------
@@ -153,7 +161,7 @@ app.Logger.LogInformation("Environment: {Environment}", app.Environment.Environm
 if (dataSourceOptions.Provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
 {
     // Pull out only the server and database name; the password in the same string stays private.
-    var sqlInfo = new SqlConnectionStringBuilder(builder.Configuration.GetConnectionString("FiscApi"));
+    SqlConnectionStringBuilder sqlInfo = new SqlConnectionStringBuilder(builder.Configuration.GetConnectionString("FiscApi"));
     app.Logger.LogInformation("Data source: SqlServer (server {Server}, database {Database})",
         sqlInfo.DataSource, sqlInfo.InitialCatalog);
 }
@@ -177,8 +185,16 @@ if (app.Environment.IsDevelopment() &&
     dataSourceOptions.MigrateOnStartup)
 {
     app.Logger.LogInformation("Applying database migrations.");
-    using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<FiscDbContext>().Database.Migrate();
+    using IServiceScope scope = app.Services.CreateScope();
+    try
+    {
+        scope.ServiceProvider.GetRequiredService<FiscDbContext>().Database.Migrate();
+    }
+    catch (SqlException ex)
+    {
+        app.Logger.LogError(ex, "Applying database migrations failed");
+        throw;
+    }
 }
 
 

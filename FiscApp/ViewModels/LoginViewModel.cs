@@ -1,6 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FiscApp.Services.Api;
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.ViewModels;
 
@@ -8,10 +10,12 @@ namespace FiscApp.ViewModels;
 /// Backs LoginPage. Trades a username + password for a token through IAuthService, then goes
 /// back to whatever page sent the user here. IQueryAttributable receives the optional
 /// "?message=..." that SendToLoginAsync adds (e.g. "Please log in to make changes.").
+/// Never logs the username or password.
 /// </summary>
 public partial class LoginViewModel : BaseViewModel, IQueryAttributable
 {
     private readonly IAuthService auth;
+    private readonly ILogger<LoginViewModel> logger;
 
     [ObservableProperty]
 #if DEBUG
@@ -43,17 +47,25 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
     public bool HasMessage => !string.IsNullOrEmpty(Message);
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
 
-    public LoginViewModel(IAuthService auth)
+    public LoginViewModel(IAuthService auth, ILogger<LoginViewModel> logger)
     {
         this.auth = auth;
+        this.logger = logger;
     }
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        Message = query.TryGetValue("message", out var value) ? value?.ToString() ?? string.Empty : string.Empty;
+        Message = query.TryGetValue("message", out object? value)
+            ? value?.ToString() ?? string.Empty
+            : string.Empty;
     }
 
-    private bool CanLogin() => !IsBusy;
+    private bool CanLogin()
+    {
+        bool canLogin = !IsBusy;
+
+        return canLogin;
+    }
 
     [RelayCommand(CanExecute = nameof(CanLogin))]
     private async Task Login()
@@ -63,32 +75,40 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrEmpty(Password))
         {
             ErrorMessage = "Enter your username and password.";
-            return;
         }
+        else
+        {
+            await SubmitLoginAsync();
+        }
+    }
 
+    private async Task SubmitLoginAsync()
+    {
         IsBusy = true;
         try
         {
-            var result = await auth.LoginAsync(Username, Password);
+            ApiResult result = await auth.LoginAsync(Username, Password);
 
             if (result.IsSuccess)
             {
                 Password = string.Empty;   // don't keep the password in memory longer than needed
                 await Shell.Current.GoToAsync("..");   // back to the page that sent us here
-                return;
             }
-
-            // On THIS page, 401 means bad credentials - not "your session expired".
-            ErrorMessage = result.StatusCode switch
+            else
             {
-                401 => "Wrong username or password.",
-                429 => "Too many attempts. Wait a minute and try again.",
-                _ => result.ErrorMessage
-            };
+                // On THIS page, 401 means bad credentials - not "your session expired".
+                ErrorMessage = result.StatusCode switch
+                {
+                    401 => "Wrong username or password.",
+                    429 => "Too many attempts. Wait a minute and try again.",
+                    _ => result.ErrorMessage
+                };
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             // No answer at all (API stopped, Docker still starting, 15s timeout).
+            logger.LogWarning(ex, "Login failed: API unreachable");
             ErrorMessage = ApiUnreachableMessage;
         }
         finally
@@ -98,5 +118,10 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
     }
 
     [RelayCommand]
-    private Task Cancel() => Shell.Current.GoToAsync("..");
+    private Task Cancel()
+    {
+        Task navigation = Shell.Current.GoToAsync("..");
+
+        return navigation;
+    }
 }

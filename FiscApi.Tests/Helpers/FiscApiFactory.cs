@@ -21,7 +21,7 @@ public class FiscApiFactory : WebApplicationFactory<Program>
     public const string Username = "demo";
     public const string Password = "test-password-123";
 
-    public InMemoryTransactionRepository Repository { get; } = new();
+    public InMemoryTransactionRepository Repository { get; } = new InMemoryTransactionRepository();
 
     public string ReceiptFolder { get; } =
         Path.Combine(Path.GetTempPath(), "FiscApi.Tests", Guid.NewGuid().ToString("N"));
@@ -48,12 +48,13 @@ public class FiscApiFactory : WebApplicationFactory<Program>
     /// <summary>An HttpClient already logged in as the demo user.</summary>
     public async Task<HttpClient> CreateLoggedInClientAsync()
     {
-        var client = CreateClient();
-        var response = await client.PostAsJsonAsync("api/auth/login", new { username = Username, password = Password });
+        HttpClient client = CreateClient();
+        HttpResponseMessage response = await client.PostAsJsonAsync("api/auth/login", new { username = Username, password = Password });
         response.EnsureSuccessStatusCode();
 
-        var login = await response.Content.ReadFromJsonAsync<LoginBody>();
+        LoginBody? login = await response.Content.ReadFromJsonAsync<LoginBody>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+
         return client;
     }
 

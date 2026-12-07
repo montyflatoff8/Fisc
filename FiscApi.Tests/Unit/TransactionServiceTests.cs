@@ -10,36 +10,51 @@ namespace FiscApi.Tests.Unit;
 /// <summary>TransactionService's business rules with a mocked repository.</summary>
 public class TransactionServiceTests
 {
-    private readonly Mock<ITransactionRepository> _repository = new();
-    private readonly Mock<IReceiptStorage> _receipts = new();
+    private readonly Mock<ITransactionRepository> _repository = new Mock<ITransactionRepository>();
+    private readonly Mock<IReceiptStorage> _receipts = new Mock<IReceiptStorage>();
     private readonly TransactionService _service;
 
     public TransactionServiceTests()
     {
         _service = new TransactionService(_repository.Object, _receipts.Object, NullLogger<TransactionService>.Instance);
-        _repository.Setup(r => r.AddAsync(It.IsAny<Transaction>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Transaction t, CancellationToken _) => { t.Id = 42; return t; });
+        _repository.Setup(r =>
+                r.AddAsync(It.IsAny<Transaction>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Transaction t, CancellationToken _) =>
+            {
+                t.Id = 42;
+
+                return t;
+            });
     }
 
-    private void GivenStored(params Transaction[] transactions) =>
-        _repository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(transactions);
+    private void GivenStored(params Transaction[] transactions)
+    {
+        _repository.Setup(r =>
+                r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transactions);
+    }
 
     private static TransactionRequest Request(string description = "Groceries run", decimal amount = 50m,
-        string type = "Expense", string? category = "Groceries") => new()
+        string type = "Expense", string? category = "Groceries")
     {
-        Date = new DateTime(2026, 11, 10),
-        Amount = amount,
-        Type = type,
-        Category = category,
-        Description = description
-    };
+        TransactionRequest request = new TransactionRequest
+        {
+            Date = new DateTime(2026, 11, 10),
+            Amount = amount,
+            Type = type,
+            Category = category,
+            Description = description
+        };
+
+        return request;
+    }
 
     [Fact]
     public async Task Create_NewTransaction_ReturnsSuccessWithId()
     {
         GivenStored();
 
-        var result = await _service.CreateAsync(Request(), default);
+        ServiceResult<TransactionResponse> result = await _service.CreateAsync(Request(), default);
 
         Assert.Equal(ServiceOutcome.Success, result.Outcome);
         Assert.Equal(42, result.Value!.Id);
@@ -51,10 +66,11 @@ public class TransactionServiceTests
     {
         GivenStored(new Transaction { Id = 1, Date = new DateTime(2026, 11, 10, 15, 0, 0), Amount = 50m, Description = "  GROCERIES RUN " });
 
-        var result = await _service.CreateAsync(Request(), default);
+        ServiceResult<TransactionResponse> result = await _service.CreateAsync(Request(), default);
 
         Assert.Equal(ServiceOutcome.Duplicate, result.Outcome);
-        _repository.Verify(r => r.AddAsync(It.IsAny<Transaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r =>
+            r.AddAsync(It.IsAny<Transaction>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -62,7 +78,7 @@ public class TransactionServiceTests
     {
         GivenStored();
 
-        var result = await _service.CreateAsync(Request(type: "Income", category: "Groceries"), default);
+        ServiceResult<TransactionResponse> result = await _service.CreateAsync(Request(type: "Income", category: "Groceries"), default);
 
         Assert.Null(result.Value!.Category);
     }
@@ -79,7 +95,9 @@ public class TransactionServiceTests
     public async Task Update_UnchangedTransaction_IsNotItsOwnDuplicate()
     {
         GivenStored(new Transaction { Id = 5, Date = new DateTime(2026, 11, 10), Amount = 50m, Description = "Groceries run" });
-        _repository.Setup(r => r.UpdateAsync(5, It.IsAny<Transaction>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r =>
+                r.UpdateAsync(5, It.IsAny<Transaction>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         Assert.Equal(ServiceOutcome.Success, await _service.UpdateAsync(5, Request(), default));
     }
@@ -87,21 +105,27 @@ public class TransactionServiceTests
     [Fact]
     public async Task Delete_ExistingTransaction_AlsoDeletesItsReceipt()
     {
-        _repository.Setup(r => r.DeleteAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r =>
+                r.DeleteAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
-        var outcome = await _service.DeleteAsync(5, default);
+        ServiceOutcome outcome = await _service.DeleteAsync(5, default);
 
         Assert.Equal(ServiceOutcome.Success, outcome);
-        _receipts.Verify(s => s.Delete(5), Times.Once);
+        _receipts.Verify(s =>
+            s.Delete(5), Times.Once);
     }
 
     [Fact]
     public async Task Delete_MissingTransaction_ReturnsNotFoundAndLeavesReceipts()
     {
-        _repository.Setup(r => r.DeleteAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _repository.Setup(r =>
+                r.DeleteAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
 
         Assert.Equal(ServiceOutcome.NotFound, await _service.DeleteAsync(5, default));
-        _receipts.Verify(s => s.Delete(It.IsAny<int>()), Times.Never);
+        _receipts.Verify(s =>
+            s.Delete(It.IsAny<int>()), Times.Never);
     }
 
     [Fact]
@@ -112,8 +136,9 @@ public class TransactionServiceTests
             new Transaction { Id = 2, Type = "Income", Date = new DateTime(2026, 2, 1), Description = "Pay" },
             new Transaction { Id = 3, Type = "Expense", Date = new DateTime(2026, 3, 1), Description = "New" });
 
-        var result = await _service.GetAllAsync("expense", null, default);
+        IReadOnlyList<TransactionResponse> result = await _service.GetAllAsync("expense", null, default);
 
-        Assert.Equal([3, 1], result.Select(t => t.Id));
+        Assert.Equal([3, 1], result.Select(t =>
+            t.Id));
     }
 }

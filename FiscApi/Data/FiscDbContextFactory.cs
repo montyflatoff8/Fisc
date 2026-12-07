@@ -12,8 +12,10 @@ public class FiscDbContextFactory : IDesignTimeDbContextFactory<FiscDbContext>
 {
     public FiscDbContext CreateDbContext(string[] args)
     {
-        var optionsBuilder = new DbContextOptionsBuilder<FiscDbContext>();
+        DbContextOptionsBuilder<FiscDbContext> optionsBuilder = new DbContextOptionsBuilder<FiscDbContext>();
         optionsBuilder.UseSqlServer("Server=localhost;Database=FiscApi;Integrated Security=true;TrustServerCertificate=True;");
-        return new FiscDbContext(optionsBuilder.Options);
+        FiscDbContext context = new FiscDbContext(optionsBuilder.Options);
+
+        return context;
     }
 }

@@ -100,16 +100,55 @@ public class SyncResult
     {
         get
         {
-            var parts = new List<string>();
-            if (Synced > 0) parts.Add($"{Synced} {Plural(Synced)} synced.");
-            if (NeedsAttention > 0) parts.Add($"{NeedsAttention} {Plural(NeedsAttention)} need{(NeedsAttention == 1 ? "s" : "")} attention: long-press it to edit or discard.");
-            if (RemovedOnServer > 0) parts.Add($"{RemovedOnServer} {Plural(RemovedOnServer)} skipped because the transaction was deleted on the server.");
-            if (WentOffline) parts.Add("Stopped: the API can't be reached. The rest will sync later.");
-            if (ServerError) parts.Add("Stopped: the API had a problem. The rest will sync later.");
-            if (NeedsLogin) parts.Add("Log in to sync the rest.");
-            return parts.Count == 0 ? "Nothing to sync." : string.Join("\n", parts);
+            List<string> parts = new List<string>();
+
+            if (Synced > 0)
+            {
+                parts.Add($"{Synced} {Plural(Synced)} synced.");
+            }
+
+            if (NeedsAttention > 0)
+            {
+                string verb = NeedsAttention == 1
+                    ? "needs"
+                    : "need";
+                parts.Add($"{NeedsAttention} {Plural(NeedsAttention)} {verb} attention: long-press it to edit or discard.");
+            }
+
+            if (RemovedOnServer > 0)
+            {
+                parts.Add($"{RemovedOnServer} {Plural(RemovedOnServer)} skipped because the transaction was deleted on the server.");
+            }
+
+            if (WentOffline)
+            {
+                parts.Add("Stopped: the API can't be reached. The rest will sync later.");
+            }
+
+            if (ServerError)
+            {
+                parts.Add("Stopped: the API had a problem. The rest will sync later.");
+            }
+
+            if (NeedsLogin)
+            {
+                parts.Add("Log in to sync the rest.");
+            }
+
+            string summary = parts.Count == 0
+                ? "Nothing to sync."
+                : string.Join("\n", parts);
+
+            return summary;
         }
     }
 
-    private static string Plural(int count) => count == 1 ? "change" : "changes";
+    private static string Plural(int count)
+    {
+        string word = count == 1
+            ? "change"
+            : "changes";
+
+        return word;
+    }
 }

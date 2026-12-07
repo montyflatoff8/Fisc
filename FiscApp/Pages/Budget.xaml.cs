@@ -16,7 +16,8 @@ public partial class Budget : ContentPage
         InitializeComponent();
         BindingContext = viewModel;
 
-        viewModel.AlertRequested += (title, message, cancel) => DisplayAlertAsync(title, message, cancel);
+        viewModel.AlertRequested += (title, message, cancel) =>
+            DisplayAlertAsync(title, message, cancel);
         // Text-input dialog for the "Edit Limit" swipe action (numeric keyboard, pre-filled
         // with the current limit).
         viewModel.PromptRequested += (title, message, initialValue) =>

@@ -13,8 +13,9 @@ public class FinancialGoal
 
     // Convenience properties for binding in the UI
     // 0.0–1.0 fraction for the ProgressBar; guards against divide-by-zero.
-    public double Progress =>
-        TargetAmount <= 0 ? 0 : (double)(CurrentAmount / TargetAmount);
+    public double Progress => TargetAmount <= 0
+        ? 0
+        : (double)(CurrentAmount / TargetAmount);
 
     public string ProgressText =>
         $"${CurrentAmount:N0} of ${TargetAmount:N0}";

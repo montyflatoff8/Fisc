@@ -8,6 +8,7 @@ using FiscApp.Services;
 using FiscApp.Services.Api;
 using FiscApp.Services.Interfaces;
 using FiscApp.Services.Offline;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.ViewModels;
 
@@ -21,6 +22,7 @@ namespace FiscApp.ViewModels;
 ///   Feature 1 - receipt photos: Take/Choose/Remove/View receipt (IReceiptPhotoService, ReceiptPage).
 ///   Feature 2 - offline save and sync: when the API can't be reached, saves and deletes go into
 ///               ISyncService's queue and are sent later (automatically, or with "Sync now").
+/// Logs transaction ids, counts and status codes only - never descriptions, amounts or notes.
 /// </summary>
 public partial class MainViewModel : BaseViewModel
 {
@@ -30,6 +32,7 @@ public partial class MainViewModel : BaseViewModel
     private readonly ISyncService sync;
     private readonly IConnectivityService connectivity;
     private readonly IReceiptPhotoService photos;
+    private readonly ILogger<MainViewModel> logger;
 
     // Text of the toolbar button. Refreshed every time the page appears, because logging in
     // happens on another page and we come back here afterwards.
@@ -68,11 +71,18 @@ public partial class MainViewModel : BaseViewModel
     public string SyncBannerText => (IsOffline, PendingCount) switch
     {
         (true, 0) => "You're offline. Changes you make are saved on this phone.",
-        (true, var n) => $"You're offline. {n} {Changes(n)} will sync when you're back online.",
-        (false, var n) => $"{n} {Changes(n)} waiting to sync."
+        (true, int n) => $"You're offline. {n} {Changes(n)} will sync when you're back online.",
+        (false, int n) => $"{n} {Changes(n)} waiting to sync."
     };
 
-    private static string Changes(int n) => n == 1 ? "change" : "changes";
+    private static string Changes(int n)
+    {
+        string word = n == 1
+            ? "change"
+            : "changes";
+
+        return word;
+    }
 
     // ---------- Form validation messages ----------
 
@@ -140,7 +150,10 @@ public partial class MainViewModel : BaseViewModel
 
     // Non-null EditingTransaction = the form is in "edit" mode rather than "add" mode.
     public bool IsEditing => EditingTransaction is not null;
-    public string SaveButtonText => IsEditing ? "Save Changes" : "Add Transaction";
+
+    public string SaveButtonText => IsEditing
+        ? "Save Changes"
+        : "Add Transaction";
 
     // ---------- Receipt in the form (Feature 1) ----------
 
@@ -164,17 +177,52 @@ public partial class MainViewModel : BaseViewModel
     public bool HasFormReceipt =>
         NewReceiptPath is not null || (!RemoveReceipt && EditingTransaction?.ShowReceiptIcon == true);
 
-    public string ReceiptStatusText =>
-        NewReceiptPath is not null ? "New receipt photo - saved when you tap Save."
-        : HasFormReceipt ? "Receipt attached."
-        : RemoveReceipt ? "Receipt will be removed when you tap Save."
-        : "No receipt.";
+    public string ReceiptStatusText
+    {
+        get
+        {
+            string text;
+
+            if (NewReceiptPath is not null)
+            {
+                text = "New receipt photo - saved when you tap Save.";
+            }
+            else if (HasFormReceipt)
+            {
+                text = "Receipt attached.";
+            }
+            else if (RemoveReceipt)
+            {
+                text = "Receipt will be removed when you tap Save.";
+            }
+            else
+            {
+                text = "No receipt.";
+            }
+
+            return text;
+        }
+    }
 
     // Thumbnail of a photo that's on the phone. (An uploaded receipt opens with "View" instead.)
-    public ImageSource? ReceiptPreview =>
-        NewReceiptPath is not null ? ImageSource.FromFile(NewReceiptPath)
-        : !RemoveReceipt && EditingTransaction?.LocalReceiptPath is { } local ? ImageSource.FromFile(local)
-        : null;
+    public ImageSource? ReceiptPreview
+    {
+        get
+        {
+            ImageSource? preview = null;
+
+            if (NewReceiptPath is not null)
+            {
+                preview = ImageSource.FromFile(NewReceiptPath);
+            }
+            else if (!RemoveReceipt && EditingTransaction?.LocalReceiptPath is { } local)
+            {
+                preview = ImageSource.FromFile(local);
+            }
+
+            return preview;
+        }
+    }
 
     public bool HasReceiptPreview => ReceiptPreview is not null;
 
@@ -189,7 +237,8 @@ public partial class MainViewModel : BaseViewModel
     public TransactionType[] TransactionTypes { get; } = Enum.GetValues<TransactionType>();
 
     public MainViewModel(IFinanceDataStore store, IAuthService auth, ITransactionApiClient api,
-        ISyncService sync, IConnectivityService connectivity, IReceiptPhotoService photos)
+        ISyncService sync, IConnectivityService connectivity, IReceiptPhotoService photos,
+        ILogger<MainViewModel> logger)
     {
         this.store = store;
         this.auth = auth;
@@ -197,6 +246,7 @@ public partial class MainViewModel : BaseViewModel
         this.sync = sync;
         this.connectivity = connectivity;
         this.photos = photos;
+        this.logger = logger;
 
         // CUSTOM EVENT SUBSCRIPTIONS (see Events/TransactionEvents.cs).
         // The gestures on MainPage never change data directly — they only RAISE these events on
@@ -213,7 +263,10 @@ public partial class MainViewModel : BaseViewModel
     // Called by MainPage.OnAppearing: first launch, and every time we return (e.g. from Login).
     public async Task OnAppearingAsync()
     {
-        LoginButtonText = await auth.IsLoggedInAsync() ? "Log out" : "Log in";
+        bool loggedIn = await auth.IsLoggedInAsync();
+        LoginButtonText = loggedIn
+            ? "Log out"
+            : "Log in";
         await LoadTransactionsAsync();
     }
 
@@ -245,27 +298,32 @@ public partial class MainViewModel : BaseViewModel
                     await RunSyncAsync(showSummary: false);
                 }
 
-                var result = await api.GetAllAsync();
+                ApiResult<IReadOnlyList<TransactionDto>> result = await api.GetAllAsync();
                 if (result.IsSuccess)
                 {
                     fromServer = result.Value;
                     IsOffline = false;
                     StatusMessage = string.Empty;
+                    logger.LogDebug("Loaded {Count} transactions from the API", fromServer?.Count ?? 0);
                 }
                 else
                 {
                     // e.g. 500: show the message, and the cached list below.
+                    logger.LogWarning("Loading transactions failed with status {StatusCode}; showing the offline cache",
+                        result.StatusCode);
                     StatusMessage = result.ErrorMessage;
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
                 // API stopped or still starting. The banner says so; pull down to retry.
+                logger.LogWarning(ex, "API unreachable while loading transactions; showing the offline cache");
                 IsOffline = true;
             }
         }
         else
         {
+            logger.LogDebug("No connection; showing the offline cache");
             IsOffline = true;
         }
 
@@ -275,7 +333,7 @@ public partial class MainViewModel : BaseViewModel
     // Puts the server list (or the offline cache) plus queued changes into the shared store.
     private async Task ShowTransactionsAsync(IReadOnlyList<TransactionDto>? fromServer)
     {
-        var local = await sync.GetLocalTransactionsAsync(fromServer);
+        IReadOnlyList<LocalTransaction> local = await sync.GetLocalTransactionsAsync(fromServer);
 
         // ResolveCategory turns "Groceries" into the local BudgetCategory object, so the Budget
         // and Reports pages keep working.
@@ -285,10 +343,11 @@ public partial class MainViewModel : BaseViewModel
 
     private Transaction ToModel(LocalTransaction local)
     {
-        var transaction = local.Transaction.ToModel(store.ResolveCategory);
+        Transaction transaction = local.Transaction.ToModel(store.ResolveCategory);
         transaction.SyncState = local.State;
         transaction.SyncError = local.Error;
         transaction.LocalReceiptPath = local.LocalReceiptPath;
+
         return transaction;
     }
 
@@ -309,13 +368,18 @@ public partial class MainViewModel : BaseViewModel
 
     // ---------- Sync (Feature 2) ----------
 
-    private bool CanSyncNow() => !IsSyncing && PendingCount > 0;
+    private bool CanSyncNow()
+    {
+        bool canSync = !IsSyncing && PendingCount > 0;
+
+        return canSync;
+    }
 
     // The banner's "Sync now" button.
     [RelayCommand(CanExecute = nameof(CanSyncNow))]
     private async Task SyncNow()
     {
-        var finished = await RunSyncAsync(showSummary: true);
+        bool finished = await RunSyncAsync(showSummary: true);
         if (finished)
         {
             await LoadTransactionsAsync(syncFirst: false);
@@ -330,71 +394,96 @@ public partial class MainViewModel : BaseViewModel
     /// </summary>
     private async Task<bool> RunSyncAsync(bool showSummary)
     {
+        bool finished = true;
+
         if (IsSyncing)
         {
-            return true;
-        }
-
-        IsSyncing = true;
-        try
-        {
-            var result = await sync.SyncAsync();
-            IsOffline = result.WentOffline;
-
-            if (result.NeedsLogin && showSummary)
-            {
-                await SendToLoginAsync(auth, "Log in to sync the changes saved on this phone.");
-                return false;
-            }
-
-            if (showSummary || result.NeedsAttention > 0 || result.RemovedOnServer > 0)
-            {
-                await ShowAlertAsync("Sync", result.Summary);
-            }
-
-            return true;
-        }
-        finally
-        {
-            IsSyncing = false;
-            PendingCount = await sync.GetPendingCountAsync();
-        }
-    }
-
-    // ConnectivityService raises this only when the phone goes offline or comes back online.
-    private async void OnConnectivityChanged(object? sender, bool isOnline)
-    {
-        if (!isOnline)
-        {
-            IsOffline = true;
-            return;
-        }
-
-        var pending = await sync.GetPendingCountAsync();
-        if (pending == 0)
-        {
-            await LoadTransactionsAsync(syncFirst: false);
-            return;
-        }
-
-        var syncNow = await ShowConfirmAsync("Back Online",
-            $"You have {pending} {Changes(pending)} saved on this phone. Sync now?", "Sync now", "Later");
-        if (syncNow)
-        {
-            await SyncNow();
+            logger.LogDebug("Sync already running; not starting another");
         }
         else
         {
+            IsSyncing = true;
+            try
+            {
+                SyncResult result = await sync.SyncAsync();
+                IsOffline = result.WentOffline;
+
+                if (result.NeedsLogin && showSummary)
+                {
+                    logger.LogInformation("Sync needs a login; opening the Login page");
+                    await SendToLoginAsync(auth, "Log in to sync the changes saved on this phone.");
+                    finished = false;
+                }
+                else if (showSummary || result.NeedsAttention > 0 || result.RemovedOnServer > 0)
+                {
+                    await ShowAlertAsync("Sync", result.Summary);
+                }
+            }
+            finally
+            {
+                IsSyncing = false;
+                PendingCount = await sync.GetPendingCountAsync();
+            }
+        }
+
+        return finished;
+    }
+
+    // ConnectivityService raises this only when the phone goes offline or comes back online.
+    // Entry guard for "offer to sync when back online": an async void handler must never throw.
+    private async void OnConnectivityChanged(object? sender, bool isOnline)
+    {
+        try
+        {
+            if (!isOnline)
+            {
+                IsOffline = true;
+            }
+            else
+            {
+                await OfferSyncAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Handling the connection change failed");
+        }
+    }
+
+    private async Task OfferSyncAsync()
+    {
+        int pending = await sync.GetPendingCountAsync();
+
+        if (pending == 0)
+        {
             await LoadTransactionsAsync(syncFirst: false);
+        }
+        else
+        {
+            logger.LogInformation("Back online with {PendingCount} queued changes; asking to sync", pending);
+            bool syncNow = await ShowConfirmAsync("Back Online",
+                $"You have {pending} {Changes(pending)} saved on this phone. Sync now?", "Sync now", "Later");
+            if (syncNow)
+            {
+                await SyncNow();
+            }
+            else
+            {
+                await LoadTransactionsAsync(syncFirst: false);
+            }
         }
     }
 
     // True when a change to this transaction must go through the sync queue instead of straight
     // to the API: no network, it only exists on the phone, or it already has queued changes
     // (they must be sent first, in order).
-    private bool MustQueue(Transaction? transaction) =>
-        !connectivity.IsOnline ||
-        transaction is not null && (sync.ResolveId(transaction.Id) < 0 || transaction.SyncState != SyncState.Synced);
+    private bool MustQueue(Transaction? transaction)
+    {
+        bool mustQueue = !connectivity.IsOnline ||
+            transaction is not null && (sync.ResolveId(transaction.Id) < 0 || transaction.SyncState != SyncState.Synced);
+
+        return mustQueue;
+    }
 
     // ---------- Delete ----------
 
@@ -404,41 +493,51 @@ public partial class MainViewModel : BaseViewModel
     // because it's an event handler.)
     private async void OnTransactionDeleted(object? sender, TransactionDeletedEvent e)
     {
-        if (!MustQueue(e.Transaction))
+        int transactionId = e.Transaction.Id;
+        bool queueDelete = MustQueue(e.Transaction);
+
+        if (!queueDelete)
         {
             try
             {
-                var result = await api.DeleteAsync(e.Transaction.Id);
+                ApiResult result = await api.DeleteAsync(transactionId);
 
                 if (result.IsUnauthorized)
                 {
                     // Not logged in (or token expired): nothing was deleted. Go log in, then try again.
+                    logger.LogInformation("Delete of transaction {TransactionId} needs a login", transactionId);
                     await SendToLoginAsync(auth);
-                    return;
                 }
-
-                if (!result.IsSuccess && !result.IsNotFound)
+                else if (!result.IsSuccess && !result.IsNotFound)
                 {
+                    logger.LogWarning("Delete of transaction {TransactionId} failed with status {StatusCode}",
+                        transactionId, result.StatusCode);
                     await ShowAlertAsync("Couldn't Delete", result.ErrorMessage);
-                    return;
                 }
-
-                // 204 = deleted. 404 = already gone (e.g. deleted in Postman). Either way, remove it here.
-                RemoveFromList(e.Transaction);
-                // Reload so the offline cache matches the API again.
-                await LoadTransactionsAsync(syncFirst: false);
-                return;
+                else
+                {
+                    // 204 = deleted. 404 = already gone (e.g. deleted in Postman). Either way, remove it here.
+                    logger.LogInformation("Deleted transaction {TransactionId}", transactionId);
+                    RemoveFromList(e.Transaction);
+                    // Reload so the offline cache matches the API again.
+                    await LoadTransactionsAsync(syncFirst: false);
+                }
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
-                // Can't reach the API: fall through and queue the delete instead.
+                // Can't reach the API: queue the delete instead.
+                logger.LogWarning(ex, "API unreachable; queueing the delete of transaction {TransactionId}", transactionId);
                 IsOffline = true;
+                queueDelete = true;
             }
         }
 
-        await sync.QueueDeleteAsync(e.Transaction.Id);
-        RemoveFromList(e.Transaction);
-        PendingCount = await sync.GetPendingCountAsync();
+        if (queueDelete)
+        {
+            await sync.QueueDeleteAsync(transactionId);
+            RemoveFromList(e.Transaction);
+            PendingCount = await sync.GetPendingCountAsync();
+        }
     }
 
     private void RemoveFromList(Transaction transaction)
@@ -467,51 +566,67 @@ public partial class MainViewModel : BaseViewModel
     private async Task SaveTransaction()
     {
         ClearFieldErrors();
+        decimal amount = 0;
 
         if (string.IsNullOrWhiteSpace(Description))
         {
             await ShowAlertAsync("Missing Description", "Please describe what this transaction was for.");
-            return;
         }
-
-        if (!decimal.TryParse(AmountText, out var amount) || amount <= 0)
+        else if (!decimal.TryParse(AmountText, out amount) || amount <= 0)
         {
             await ShowAlertAsync("Invalid Amount", "Please enter an amount greater than zero.");
-            return;
         }
-
         // Requirement: an unselected type must NOT silently become an Expense — it has to be
         // an explicit choice.
-        if (SelectedType is null)
+        else if (SelectedType is null)
         {
             await ShowAlertAsync("Missing Type", "Please choose whether this is an Income or an Expense.");
-            return;
         }
-
         // Requirement: an expense can't be saved without a category.
-        if (SelectedType == TransactionType.Expense && SelectedCategory is null)
+        else if (SelectedType == TransactionType.Expense && SelectedCategory is null)
         {
             await ShowAlertAsync("Missing Category", "Please choose a budget category for this expense.");
-            return;
         }
+        else
+        {
+            Transaction transaction = BuildTransaction(amount, SelectedType.Value);
+            await SubmitAsync(transaction);
+        }
+    }
 
-        var trimmedNotes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
-        var category = SelectedType == TransactionType.Expense ? SelectedCategory : null;
+    // The form's values as a Transaction (call only once the form has been checked).
+    private Transaction BuildTransaction(decimal amount, TransactionType type)
+    {
+        string? trimmedNotes = string.IsNullOrWhiteSpace(Notes)
+            ? null
+            : Notes.Trim();
+        BudgetCategory? category = type == TransactionType.Expense
+            ? SelectedCategory
+            : null;
 
-        var transaction = new Transaction
+        Transaction transaction = new Transaction
         {
             Id = EditingTransaction?.Id ?? 0,
             Description = Description.Trim(),
             Amount = amount,
-            Type = SelectedType.Value,
+            Type = type,
             Date = Date,
             Notes = trimmedNotes,
             Category = category
         };
 
-        if (!MustQueue(EditingTransaction))
+        return transaction;
+    }
+
+    // Online: POST/PUT, then the receipt. If the API can't be reached (or the change must wait
+    // behind queued ones), saved on the phone instead.
+    private async Task SubmitAsync(Transaction transaction)
+    {
+        bool saveOffline = MustQueue(EditingTransaction);
+
+        if (!saveOffline)
         {
-            int? savedId;
+            int? savedId = null;
             try
             {
                 savedId = await SaveOnlineAsync(transaction);
@@ -519,51 +634,62 @@ public partial class MainViewModel : BaseViewModel
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
                 // Can't reach the API: nothing was saved there, so save on the phone instead.
+                logger.LogWarning(ex, "API unreachable; saving the transaction on the phone");
                 IsOffline = true;
-                await SaveOfflineAsync(transaction);
-                return;
+                saveOffline = true;
             }
 
             if (savedId is not null)
             {
+                logger.LogInformation("Saved transaction {TransactionId}", savedId.Value);
                 await SaveReceiptChangesOnlineAsync(savedId.Value);
                 ResetForm();
                 // Reload so the offline cache matches the API again.
                 await LoadTransactionsAsync(syncFirst: false);
             }
-
-            return;
         }
 
-        await SaveOfflineAsync(transaction);
+        if (saveOffline)
+        {
+            await SaveOfflineAsync(transaction);
+        }
     }
 
     // POST or PUT. Returns the saved transaction's id, or null if the API refused (and the
     // user has been told why). Throws if the API can't be reached.
     private async Task<int?> SaveOnlineAsync(Transaction transaction)
     {
+        int? savedId = null;
+
         if (EditingTransaction is not null)
         {
             // PUT api/transactions/{id} -> 204 No Content.
-            var updated = await api.UpdateAsync(EditingTransaction.Id, transaction.ToWriteDto());
+            int editingId = EditingTransaction.Id;
+            ApiResult updated = await api.UpdateAsync(editingId, transaction.ToWriteDto());
             if (updated.IsSuccess)
             {
-                return EditingTransaction.Id;
+                savedId = editingId;
             }
-
-            await HandleSaveFailureAsync(updated);
-            return null;
+            else
+            {
+                await HandleSaveFailureAsync(updated);
+            }
         }
-
-        // POST api/transactions -> 201 with the saved transaction (now with its real Id).
-        var created = await api.CreateAsync(transaction.ToWriteDto());
-        if (created.IsSuccess)
+        else
         {
-            return created.Value!.Id;
+            // POST api/transactions -> 201 with the saved transaction (now with its real Id).
+            ApiResult<TransactionDto> created = await api.CreateAsync(transaction.ToWriteDto());
+            if (created.IsSuccess)
+            {
+                savedId = created.Value!.Id;
+            }
+            else
+            {
+                await HandleSaveFailureAsync(created);
+            }
         }
 
-        await HandleSaveFailureAsync(created);
-        return null;
+        return savedId;
     }
 
     /// <summary>
@@ -576,52 +702,78 @@ public partial class MainViewModel : BaseViewModel
         {
             // From here the sync queue (or the upload) owns the file, so ResetForm won't delete it.
             NewReceiptPath = null;
-            try
-            {
-                ApiResult uploaded;
-                await using (var image = File.OpenRead(path))
-                {
-                    var contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
-                    uploaded = await api.UploadReceiptAsync(transactionId, image, contentType);
-                }
-
-                if (uploaded.IsSuccess)
-                {
-                    File.Delete(path);
-                }
-                else if (uploaded.IsValidationError || uploaded.IsNotFound)
-                {
-                    // e.g. "The receipt must be 5 MB or smaller." The transaction itself was saved.
-                    File.Delete(path);
-                    await ShowAlertAsync("Receipt Not Saved", uploaded.ErrorMessage);
-                }
-                else
-                {
-                    // 401 or 5xx: keep it and try again on the next sync.
-                    await sync.QueueReceiptUploadAsync(transactionId, path);
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
-            {
-                IsOffline = true;
-                await sync.QueueReceiptUploadAsync(transactionId, path);
-            }
+            await UploadReceiptOnlineAsync(transactionId, path);
         }
         else if (RemoveReceipt)
         {
-            try
+            await DeleteReceiptOnlineAsync(transactionId);
+        }
+    }
+
+    private async Task UploadReceiptOnlineAsync(int transactionId, string path)
+    {
+        try
+        {
+            ApiResult uploaded;
+            await using (FileStream image = File.OpenRead(path))
             {
-                var removed = await api.DeleteReceiptAsync(transactionId);
-                if (!removed.IsSuccess && !removed.IsNotFound)
-                {
-                    await sync.QueueReceiptDeleteAsync(transactionId);
-                }
+                string contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                    ? "image/png"
+                    : "image/jpeg";
+                uploaded = await api.UploadReceiptAsync(transactionId, image, contentType);
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+
+            if (uploaded.IsSuccess)
             {
-                IsOffline = true;
+                logger.LogInformation("Uploaded receipt for transaction {TransactionId}", transactionId);
+                DeleteLocalPhoto(path);
+            }
+            else if (uploaded.IsValidationError || uploaded.IsNotFound)
+            {
+                // e.g. "The receipt must be 5 MB or smaller." The transaction itself was saved.
+                logger.LogWarning("Receipt for transaction {TransactionId} rejected with status {StatusCode}",
+                    transactionId, uploaded.StatusCode);
+                DeleteLocalPhoto(path);
+                await ShowAlertAsync("Receipt Not Saved", uploaded.ErrorMessage);
+            }
+            else
+            {
+                // 401 or 5xx: keep it and try again on the next sync.
+                logger.LogWarning("Receipt upload for transaction {TransactionId} failed with status {StatusCode}; queued",
+                    transactionId, uploaded.StatusCode);
+                await sync.QueueReceiptUploadAsync(transactionId, path);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            logger.LogWarning(ex, "API unreachable; queueing the receipt for transaction {TransactionId}", transactionId);
+            IsOffline = true;
+            await sync.QueueReceiptUploadAsync(transactionId, path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "Couldn't read the receipt photo for transaction {TransactionId}", transactionId);
+            await ShowAlertAsync("Receipt Not Saved", "The photo couldn't be read from the phone. Please add it again.");
+        }
+    }
+
+    private async Task DeleteReceiptOnlineAsync(int transactionId)
+    {
+        try
+        {
+            ApiResult removed = await api.DeleteReceiptAsync(transactionId);
+            if (!removed.IsSuccess && !removed.IsNotFound)
+            {
+                logger.LogWarning("Receipt delete for transaction {TransactionId} failed with status {StatusCode}; queued",
+                    transactionId, removed.StatusCode);
                 await sync.QueueReceiptDeleteAsync(transactionId);
             }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            logger.LogWarning(ex, "API unreachable; queueing the receipt delete for transaction {TransactionId}", transactionId);
+            IsOffline = true;
+            await sync.QueueReceiptDeleteAsync(transactionId);
         }
     }
 
@@ -653,6 +805,7 @@ public partial class MainViewModel : BaseViewModel
             await sync.QueueReceiptDeleteAsync(id);
         }
 
+        logger.LogInformation("Saved transaction {TransactionId} on the phone for the next sync", id);
         ResetForm();
 
         if (connectivity.IsOnline && !IsOffline)
@@ -671,6 +824,8 @@ public partial class MainViewModel : BaseViewModel
     /// </summary>
     private async Task HandleSaveFailureAsync(ApiResult result)
     {
+        logger.LogWarning("Save rejected by the API with status {StatusCode}", result.StatusCode);
+
         if (result.IsUnauthorized)
         {
             // Logged out or token expired. This page stays on the navigation stack underneath
@@ -708,23 +863,32 @@ public partial class MainViewModel : BaseViewModel
         if (errors is null || errors.Count == 0)
         {
             FormError = "Some of the values aren't valid.";
-            return;
         }
-
-        var other = new List<string>();
-        foreach (var (key, messages) in errors)
+        else
         {
-            var text = string.Join("\n", messages);
-            switch (key.ToLowerInvariant())
+            List<string> other = new List<string>();
+            foreach ((string key, string[] messages) in errors)
             {
-                case "description": DescriptionError = text; break;
-                case "amount": AmountError = text; break;
-                case "notes": NotesError = text; break;
-                default: other.Add(text); break;
+                string text = string.Join("\n", messages);
+                switch (key.ToLowerInvariant())
+                {
+                    case "description":
+                        DescriptionError = text;
+                        break;
+                    case "amount":
+                        AmountError = text;
+                        break;
+                    case "notes":
+                        NotesError = text;
+                        break;
+                    default:
+                        other.Add(text);
+                        break;
+                }
             }
-        }
 
-        FormError = string.Join("\n", other);
+            FormError = string.Join("\n", other);
+        }
     }
 
     private void ClearFieldErrors()
@@ -735,13 +899,44 @@ public partial class MainViewModel : BaseViewModel
     // ---------- Receipt buttons (Feature 1) ----------
 
     [RelayCommand]
-    private async Task TakeReceiptPhoto() => await UseReceiptPhotoAsync(await photos.TakePhotoAsync());
+    private async Task TakeReceiptPhoto()
+    {
+        await RunReceiptActionAsync("take a receipt photo", async () =>
+        {
+            ReceiptPhotoResult result = await photos.TakePhotoAsync();
+            await UseReceiptPhotoAsync(result);
+        });
+    }
 
     [RelayCommand]
-    private async Task ChooseReceiptPhoto() => await UseReceiptPhotoAsync(await photos.PickPhotoAsync());
+    private async Task ChooseReceiptPhoto()
+    {
+        await RunReceiptActionAsync("choose a receipt photo", async () =>
+        {
+            ReceiptPhotoResult result = await photos.PickPhotoAsync();
+            await UseReceiptPhotoAsync(result);
+        });
+    }
+
+    // Entry guard for the receipt photo feature: an unexpected failure in a receipt button is
+    // logged and reported, and never takes the transaction form down with it.
+    private async Task RunReceiptActionAsync(string action, Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to {ReceiptAction}", action);
+            await ShowAlertAsync("Receipt Problem", "Something went wrong with the receipt. Please try again.");
+        }
+    }
 
     private async Task UseReceiptPhotoAsync(ReceiptPhotoResult result)
     {
+        logger.LogDebug("Receipt photo result: {Status}", result.Status);
+
         switch (result.Status)
         {
             case ReceiptPhotoStatus.Success:
@@ -754,7 +949,8 @@ public partial class MainViewModel : BaseViewModel
                 break;   // back to the form with nothing changed
 
             case ReceiptPhotoStatus.PermissionDenied:
-                var openSettings = await ShowConfirmAsync("Camera Permission Needed",
+            {
+                bool openSettings = await ShowConfirmAsync("Camera Permission Needed",
                     "FiscApp needs the camera to photograph receipts. You can turn it on in Settings, " +
                     "or choose a photo from the gallery instead.",
                     "Open Settings", "Not now");
@@ -763,6 +959,7 @@ public partial class MainViewModel : BaseViewModel
                     photos.OpenAppSettings();
                 }
                 break;
+            }
 
             case ReceiptPhotoStatus.NotSupported:
                 await ShowAlertAsync("No Camera", "This device has no camera. Choose a photo from the gallery instead.");
@@ -794,19 +991,30 @@ public partial class MainViewModel : BaseViewModel
     [RelayCommand]
     private async Task ViewFormReceipt()
     {
-        if (NewReceiptPath is not null)
+        await RunReceiptActionAsync("open the form's receipt", async () =>
         {
-            await OpenReceiptPageAsync(path: NewReceiptPath, id: null);
-        }
-        else if (EditingTransaction is not null)
-        {
-            await ViewReceipt(EditingTransaction);
-        }
+            if (NewReceiptPath is not null)
+            {
+                await OpenReceiptPageAsync(path: NewReceiptPath, id: null);
+            }
+            else if (EditingTransaction is not null)
+            {
+                await OpenTransactionReceiptAsync(EditingTransaction);
+            }
+        });
     }
 
     // The receipt icon on a row (and "View Receipt" in the long-press menu).
     [RelayCommand]
     private async Task ViewReceipt(Transaction transaction)
+    {
+        await RunReceiptActionAsync("open a transaction's receipt", async () =>
+        {
+            await OpenTransactionReceiptAsync(transaction);
+        });
+    }
+
+    private async Task OpenTransactionReceiptAsync(Transaction transaction)
     {
         if (transaction.LocalReceiptPath is not null)
         {
@@ -821,17 +1029,43 @@ public partial class MainViewModel : BaseViewModel
     private static Task OpenReceiptPageAsync(string? path, int? id)
     {
         // Passed as a dictionary (not in the URL), so the file path needs no escaping.
-        var parameters = new Dictionary<string, object>();
-        if (path is not null) parameters["path"] = path;
-        if (id is not null) parameters["id"] = id.Value;
-        return Shell.Current.GoToAsync(Routes.Receipt, parameters);
+        Dictionary<string, object> parameters = new Dictionary<string, object>();
+        if (path is not null)
+        {
+            parameters["path"] = path;
+        }
+
+        if (id is not null)
+        {
+            parameters["id"] = id.Value;
+        }
+
+        Task navigation = Shell.Current.GoToAsync(Routes.Receipt, parameters);
+
+        return navigation;
     }
 
     private void DeleteUnsavedPhoto()
     {
-        if (NewReceiptPath is not null && File.Exists(NewReceiptPath))
+        if (NewReceiptPath is not null)
         {
-            File.Delete(NewReceiptPath);
+            DeleteLocalPhoto(NewReceiptPath);
+        }
+    }
+
+    // A leftover photo only wastes a little space, so a failed delete is logged, not shown.
+    private void DeleteLocalPhoto(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Couldn't delete a receipt photo from the phone");
         }
     }
 
@@ -869,12 +1103,19 @@ public partial class MainViewModel : BaseViewModel
         const string discard = "Discard Offline Changes";
         const string delete = "Delete";
 
-        var buttons = new List<string> { viewDetails };
-        if (transaction.ShowReceiptIcon) buttons.Add(viewReceipt);
-        buttons.Add(edit);
-        if (transaction.HasSyncStatus) buttons.Add(discard);
+        List<string> buttons = new List<string> { viewDetails };
+        if (transaction.ShowReceiptIcon)
+        {
+            buttons.Add(viewReceipt);
+        }
 
-        var choice = await ShowActionSheetAsync(
+        buttons.Add(edit);
+        if (transaction.HasSyncStatus)
+        {
+            buttons.Add(discard);
+        }
+
+        string choice = await ShowActionSheetAsync(
             $"{transaction.Description} ({transaction.DisplayAmount})",
             "Cancel",
             delete,
@@ -902,34 +1143,41 @@ public partial class MainViewModel : BaseViewModel
 
     private async Task DiscardOfflineChangesAsync(Transaction transaction)
     {
-        var confirmed = await ShowConfirmAsync("Discard Offline Changes",
+        bool confirmed = await ShowConfirmAsync("Discard Offline Changes",
             "Undo the changes to this transaction that haven't synced? This can't be undone.",
             "Discard", "Cancel");
-        if (!confirmed)
-        {
-            return;
-        }
 
-        await sync.DiscardAsync(transaction.Id);
-        if (EditingTransaction == transaction)
+        if (confirmed)
         {
-            ResetForm();
-        }
+            logger.LogInformation("Discarding offline changes for transaction {TransactionId}", transaction.Id);
+            await sync.DiscardAsync(transaction.Id);
+            if (EditingTransaction == transaction)
+            {
+                ResetForm();
+            }
 
-        await LoadTransactionsAsync(syncFirst: false);
+            await LoadTransactionsAsync(syncFirst: false);
+        }
     }
 
     // Builds the multi-line body of the "View Details" pop-up.
     private static string BuildDetailsText(Transaction t)
     {
-        var text =
+        string notesText = string.IsNullOrWhiteSpace(t.Notes)
+            ? "(none)"
+            : t.Notes;
+        string receiptText = t.ShowReceiptIcon
+            ? "Yes"
+            : "No";
+
+        string text =
             $"Description: {t.Description}\n" +
             $"Amount: {t.DisplayAmount}\n" +
             $"Type: {t.Type}\n" +
             $"Category: {t.CategoryDisplay}\n" +
             $"Date: {t.Date:dddd, MMMM d, yyyy}\n" +
-            $"Notes: {(string.IsNullOrWhiteSpace(t.Notes) ? "(none)" : t.Notes)}\n" +
-            $"Receipt: {(t.ShowReceiptIcon ? "Yes" : "No")}";
+            $"Notes: {notesText}\n" +
+            $"Receipt: {receiptText}";
 
         if (t.HasSyncStatus)
         {
