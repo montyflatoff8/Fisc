@@ -12,4 +12,8 @@ public interface IAuthService
     Task LogoutAsync();
 
     Task<bool> IsLoggedInAsync();
+
+    // The username inside the stored token, for "Signed in as ...". Null when logged out
+    // (or the token has no name in it).
+    Task<string?> GetSignedInUsernameAsync();
 }

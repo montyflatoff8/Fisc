@@ -29,6 +29,16 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
     [ObservableProperty]
     private string password = string.Empty;
 
+    // Masks the password by default. The Show/Hide button flips it so the user can check
+    // what they typed.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PasswordToggleText))]
+    private bool isPasswordHidden = true;
+
+    public string PasswordToggleText => IsPasswordHidden
+        ? "Show"
+        : "Hide";
+
     // Why the user was sent here (from the query string). Empty when they tapped "Log in" themselves.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMessage))]
@@ -92,6 +102,7 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
             if (result.IsSuccess)
             {
                 Password = string.Empty;   // don't keep the password in memory longer than needed
+                IsPasswordHidden = true;   // masked again next time the page opens
                 await Shell.Current.GoToAsync("..");   // back to the page that sent us here
             }
             else
@@ -115,6 +126,12 @@ public partial class LoginViewModel : BaseViewModel, IQueryAttributable
         {
             IsBusy = false;
         }
+    }
+
+    [RelayCommand]
+    private void TogglePasswordVisibility()
+    {
+        IsPasswordHidden = !IsPasswordHidden;
     }
 
     [RelayCommand]

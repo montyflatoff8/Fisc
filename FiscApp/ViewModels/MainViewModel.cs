@@ -39,6 +39,16 @@ public partial class MainViewModel : BaseViewModel
     [ObservableProperty]
     private string loginButtonText = "Log in";
 
+    // Who is signed in, shown next to the Log out button so users can check it's the right
+    // account. Empty when logged out (the label is hidden). Refreshed with LoginButtonText.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSignedInUser))]
+    [NotifyPropertyChangedFor(nameof(SignedInText))]
+    private string signedInUsername = string.Empty;
+
+    public bool HasSignedInUser => !string.IsNullOrEmpty(SignedInUsername);
+    public string SignedInText => $"Signed in as {SignedInUsername}";
+
     // Problem loading the list (e.g. a 500 from the API). Empty = hidden.
     [ObservableProperty]
     private string statusMessage = string.Empty;
@@ -263,10 +273,7 @@ public partial class MainViewModel : BaseViewModel
     // Called by MainPage.OnAppearing: first launch, and every time we return (e.g. from Login).
     public async Task OnAppearingAsync()
     {
-        bool loggedIn = await auth.IsLoggedInAsync();
-        LoginButtonText = loggedIn
-            ? "Log out"
-            : "Log in";
+        await RefreshSignedInStateAsync();
         await LoadTransactionsAsync();
     }
 
@@ -358,12 +365,26 @@ public partial class MainViewModel : BaseViewModel
         if (await auth.IsLoggedInAsync())
         {
             await auth.LogoutAsync();
-            LoginButtonText = "Log in";
+            await RefreshSignedInStateAsync();
         }
         else
         {
             await Shell.Current.GoToAsync(Routes.Login);
         }
+    }
+
+    // Toolbar text and the "Signed in as ..." label both come from the stored token.
+    private async Task RefreshSignedInStateAsync()
+    {
+        bool loggedIn = await auth.IsLoggedInAsync();
+        string? username = loggedIn
+            ? await auth.GetSignedInUsernameAsync()
+            : null;
+
+        LoginButtonText = loggedIn
+            ? "Log out"
+            : "Log in";
+        SignedInUsername = username ?? string.Empty;
     }
 
     // ---------- Sync (Feature 2) ----------

@@ -33,6 +33,7 @@
     <Compile Include="..\FiscApp\Services\Offline\OfflineModels.cs" Link="App\Services\Offline\OfflineModels.cs" />
     <Compile Include="..\FiscApp\Services\Offline\SyncService.cs" Link="App\Services\Offline\SyncService.cs" />
     <Compile Include="..\FiscApp\Services\Offline\SqliteLocalTransactionStore.cs" Link="App\Services\Offline\SqliteLocalTransactionStore.cs" />
+    <Compile Include="..\FiscApp\Services\Auth\JwtClaims.cs" Link="App\Services\Auth\JwtClaims.cs" />
   </ItemGroup>
 
   <ItemGroup>

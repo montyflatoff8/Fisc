@@ -33,14 +33,26 @@
                            TextColor="{DynamicResource PrimaryTextColor}"
                            PlaceholderColor="{DynamicResource SecondaryTextColor}" />
 
-                    <!--  IsPassword masks the characters. Return key submits.  -->
-                    <Entry Text="{Binding Password}"
-                           Placeholder="Password"
-                           IsPassword="True"
-                           ReturnType="Go"
-                           ReturnCommand="{Binding LoginCommand}"
-                           TextColor="{DynamicResource PrimaryTextColor}"
-                           PlaceholderColor="{DynamicResource SecondaryTextColor}" />
+                    <!--  IsPassword masks the characters; the Show/Hide button flips it. Return key submits.  -->
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Entry Grid.Column="0"
+                               Text="{Binding Password}"
+                               Placeholder="Password"
+                               IsPassword="{Binding IsPasswordHidden}"
+                               IsSpellCheckEnabled="False"
+                               IsTextPredictionEnabled="False"
+                               ReturnType="Go"
+                               ReturnCommand="{Binding LoginCommand}"
+                               TextColor="{DynamicResource PrimaryTextColor}"
+                               PlaceholderColor="{DynamicResource SecondaryTextColor}" />
+                        <Button Grid.Column="1"
+                                Text="{Binding PasswordToggleText}"
+                                Command="{Binding TogglePasswordVisibilityCommand}"
+                                SemanticProperties.Description="Show or hide the password"
+                                BackgroundColor="Transparent"
+                                TextColor="{StaticResource AccentColor}"
+                                VerticalOptions="Center" />
+                    </Grid>
 
                     <Label Text="{Binding ErrorMessage}"
                            IsVisible="{Binding HasError}"
