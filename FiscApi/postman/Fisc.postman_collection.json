@@ -1,7 +1,7 @@
 {
   "info": {
     "_postman_id": "60aa925f-e4e6-41ae-8b07-29cd35357184",
-    "name": "FiscApi",
+    "name": "Fisc",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "58564954",
     "_collection_link": "https://go.postman.co/collection/58564954-60aa925f-e4e6-41ae-8b07-29cd35357184?source=collection_link"
@@ -41,6 +41,36 @@
             "api",
             "auth",
             "login"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Me",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Me returns 200 with the logged-in username\", () => {\r\n    pm.response.to.have.status(200);\r\n    pm.expect(pm.response.json().username).to.eql(pm.environment.get(\"username\"));\r\n});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "me"
           ]
         }
       },
@@ -115,6 +145,39 @@
             "api",
             "transactions",
             "999999"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Me without token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const authOn = pm.environment.get(\"authEnabled\") === \"true\";\r\nif (authOn) {\r\n    pm.test(\"401 without a token\", () => {\r\n        pm.response.to.have.status(401);\r\n    });\r\n}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "me"
           ]
         }
       },
