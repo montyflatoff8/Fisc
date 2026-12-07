@@ -57,13 +57,14 @@ dotnet test FiscApp.Tests
 
 ## AI Use Note
 
-<!-- Write this section in your own words before submitting. The prompts below are a guide; delete them when done. -->
+When creating this application, I employed the help of Claude AI, specifically Claude Code. My process was methodically engineered so that I can maximize the coding ability of Claude, while also learning the code itself along the way. Before I even began prompting it for code, I detailed git structures such as commit message structure, Pull request description structure, and a list of coding standards and principles I would like it to follow when building. I added to this as the semester went on, given that this is a semester-long build and I learned how to better use the tools along the way. I did end up refactoring the codebase a couple times as well. Once I had the structures and principles in place I felt comfortable with Claude putting its generated code into the application files. The process would go as follows:
+1)	Give it the requirements for the next build item/feature, being sure to emphasize any necessary structural exceptions, as well as asking it to explain to me where the changes were made, what they mean, and why they were made that way.
+2)	Analyzing the changes made to the app one commit at a time in order to understand the sequence of building choices and changes. 
+3)	Ask follow up questions or request changes if necessary. If changes were made that I requested, repeat the process.
+4)	I connected Claude Code to my github repository so it could commit, push, and create and watch PRs for me, although I decided I wanted to control the pull request part in github myself.
 
-- **Tools used:** _e.g. Claude Code (Anthropic) inside the Claude desktop app._
-- **What I used it for:** _e.g. planning the two features, generating first drafts of the sync service, receipt endpoints and tests, debugging the emulator deploy error, writing documentation._
-- **What I did myself:** _e.g. chose the features and wrote the proposal, reviewed and tested every change, ran the app on the emulator, decided on …_
-- **How I checked the AI's work:** _e.g. read through each file, ran the 71 automated tests and the Postman collection, tested the camera and offline flows on the emulator, fixed …_
-- **What I learned:** _e.g. how MediaPicker and runtime permissions work, how to design an offline sync queue, how WebApplicationFactory runs an API in memory._
+After most of the application was built, I would ask it to explain the application to me as if I was a new learner, and as the builder myself to verify the structure and flow was what I expected. Overall, Claude assisted me greatly on this project, and I believe it is for the better. I was able to learn how to build an MVVM mobile app using Microsoft technologies and utilize other coding practices and architectural practices I learned throughout the semester to get the product I wanted. The level of control I gained as a developer, while also maximizing my use of time was astounding.
+
 
 I can explain every part of this code; the [developer documentation](docs/ARCHITECTURE.md) is the map I use for that.
 
