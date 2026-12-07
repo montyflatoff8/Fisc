@@ -41,6 +41,12 @@
         <CollectionView.Header>
             <VerticalStackLayout Padding="0,16" Spacing="20">
 
+                <!--  Under the toolbar's "Log out": which account is signed in. Hidden when logged out.  -->
+                <Label Text="{Binding SignedInText}"
+                       IsVisible="{Binding HasSignedInUser}"
+                       Style="{StaticResource CaptionStyle}"
+                       HorizontalOptions="End" />
+
                 <!--  OFFLINE BANNER (Feature 2): offline, and/or changes waiting to sync.  -->
                 <Border IsVisible="{Binding ShowSyncBanner}"
                         Style="{StaticResource CardStyle}"

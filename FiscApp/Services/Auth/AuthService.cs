@@ -71,4 +71,18 @@ public class AuthService : IAuthService
 
         return loggedIn;
     }
+
+    // Read from the token itself, so it's the name the API signed in - not whatever was typed.
+    public async Task<string?> GetSignedInUsernameAsync()
+    {
+        string? username = null;
+        string? token = await _tokenStore.GetTokenAsync();
+
+        if (token is not null)
+        {
+            username = JwtClaims.ReadName(token, _logger);
+        }
+
+        return username;
+    }
 }
