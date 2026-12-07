@@ -13,8 +13,9 @@ public static class ApiSettings
 
     // The trailing slash matters: relative URLs like "api/transactions" are appended to it.
     // Without it, HttpClient would drop the last path segment of the base address.
-    public static Uri BaseAddress =>
-        new(DeviceInfo.Platform == DevicePlatform.Android ? AndroidEmulatorBase : LocalhostBase);
+    public static Uri BaseAddress => new Uri(DeviceInfo.Platform == DevicePlatform.Android
+        ? AndroidEmulatorBase
+        : LocalhostBase);
 
     // Short on purpose: a stopped API should show "Can't reach the API" quickly, not spin for 100s.
     public static TimeSpan Timeout => TimeSpan.FromSeconds(15);

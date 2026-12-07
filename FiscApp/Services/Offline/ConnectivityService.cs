@@ -1,4 +1,5 @@
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.Services.Offline;
 
@@ -8,10 +9,12 @@ namespace FiscApp.Services.Offline;
 /// </summary>
 public class ConnectivityService : IConnectivityService
 {
+    private readonly ILogger<ConnectivityService> _logger;
     private bool _wasOnline;
 
-    public ConnectivityService()
+    public ConnectivityService(ILogger<ConnectivityService> logger)
     {
+        _logger = logger;
         _wasOnline = IsOnline;
         Connectivity.Current.ConnectivityChanged += OnConnectivityChanged;
     }
@@ -24,15 +27,22 @@ public class ConnectivityService : IConnectivityService
     // real online/offline switches.
     private void OnConnectivityChanged(object? sender, ConnectivityChangedEventArgs e)
     {
-        var isOnline = IsOnline;
-        if (isOnline == _wasOnline)
+        bool isOnline = IsOnline;
+
+        if (isOnline != _wasOnline)
         {
-            return;
+            _wasOnline = isOnline;
+            _logger.LogInformation("Connection changed: online {IsOnline}", isOnline);
+
+            // The event can arrive on a background thread; the ViewModel updates bound properties.
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                ConnectivityChanged?.Invoke(this, isOnline);
+            });
         }
-
-        _wasOnline = isOnline;
-
-        // The event can arrive on a background thread; the ViewModel updates bound properties.
-        MainThread.BeginInvokeOnMainThread(() => ConnectivityChanged?.Invoke(this, isOnline));
+        else
+        {
+            _logger.LogDebug("Connection details changed; online state unchanged ({IsOnline})", isOnline);
+        }
     }
 }

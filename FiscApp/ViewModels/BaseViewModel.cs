@@ -21,21 +21,36 @@ public abstract class BaseViewModel : ObservableObject
     public event Func<string, string, string, Task>? AlertRequested;
 
     protected Task ShowAlertAsync(string title, string message, string cancel = "OK")
-        => AlertRequested?.Invoke(title, message, cancel) ?? Task.CompletedTask;
+    {
+        // No page listening (e.g. in a test) = nothing to show.
+        Task shown = AlertRequested?.Invoke(title, message, cancel) ?? Task.CompletedTask;
+
+        return shown;
+    }
 
     // Same idea as AlertRequested, but for Page.DisplayActionSheet — used by the long-press
     // gesture's "View Details / Edit / Delete" menu. The Page subscribes this to its own DisplayActionSheet call.
     public event Func<string, string, string?, string[], Task<string>>? ActionSheetRequested;
 
     protected Task<string> ShowActionSheetAsync(string title, string cancel, string? destruction, string[] buttons)
-        => ActionSheetRequested?.Invoke(title, cancel, destruction, buttons) ?? Task.FromResult(cancel);
+    {
+        // No page listening = treat it as "cancel".
+        Task<string> choice = ActionSheetRequested?.Invoke(title, cancel, destruction, buttons) ?? Task.FromResult(cancel);
+
+        return choice;
+    }
 
     // Yes/No question (Page.DisplayAlertAsync with two buttons). Returns true for the accept button.
     // Arguments: title, message, accept, cancel.
     public event Func<string, string, string, string, Task<bool>>? ConfirmRequested;
 
     protected Task<bool> ShowConfirmAsync(string title, string message, string accept, string cancel)
-        => ConfirmRequested?.Invoke(title, message, accept, cancel) ?? Task.FromResult(false);
+    {
+        // No page listening (e.g. in a test) = treat it as "cancel".
+        Task<bool> answer = ConfirmRequested?.Invoke(title, message, accept, cancel) ?? Task.FromResult(false);
+
+        return answer;
+    }
 
     // Same idea again, for Page.DisplayPromptAsync (a dialog with a text box). Used by the
     // Budget page's "Edit Limit" swipe action. Returns null if the user cancels.
@@ -43,7 +58,12 @@ public abstract class BaseViewModel : ObservableObject
     public event Func<string, string, string, Task<string?>>? PromptRequested;
 
     protected Task<string?> ShowPromptAsync(string title, string message, string initialValue)
-        => PromptRequested?.Invoke(title, message, initialValue) ?? Task.FromResult<string?>(null);
+    {
+        // No page listening = treat it as "cancel".
+        Task<string?> input = PromptRequested?.Invoke(title, message, initialValue) ?? Task.FromResult<string?>(null);
+
+        return input;
+    }
 
     // Shown whenever the API can't be reached at all (stopped, still starting Docker, wrong address).
     protected const string ApiUnreachableMessage = "Can't reach the API. Is it running?";

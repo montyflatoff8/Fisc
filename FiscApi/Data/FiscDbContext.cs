@@ -19,16 +19,25 @@ public class FiscDbContext : DbContext
     {
         modelBuilder.Entity<Transaction>(entity =>
         {
-            entity.HasKey(t => t.Id);
-            entity.Property(t => t.CreatedAt).IsRequired();
-            entity.Property(t => t.Date).IsRequired();
+            entity.HasKey(t =>
+                t.Id);
+            entity.Property(t =>
+                t.CreatedAt).IsRequired();
+            entity.Property(t =>
+                t.Date).IsRequired();
             // decimal(18,2): without this, EF warns and SQL Server may round money values.
-            entity.Property(t => t.Amount).HasPrecision(18, 2).IsRequired();
-            entity.Property(t => t.Type).HasMaxLength(10).IsRequired();
-            entity.Property(t => t.Category).HasMaxLength(50);
-            entity.Property(t => t.Description).HasMaxLength(100).IsRequired();
-            entity.Property(t => t.Notes).HasMaxLength(250);
-            entity.Property(t => t.ReceiptContentType).HasMaxLength(20);
+            entity.Property(t =>
+                t.Amount).HasPrecision(18, 2).IsRequired();
+            entity.Property(t =>
+                t.Type).HasMaxLength(10).IsRequired();
+            entity.Property(t =>
+                t.Category).HasMaxLength(50);
+            entity.Property(t =>
+                t.Description).HasMaxLength(100).IsRequired();
+            entity.Property(t =>
+                t.Notes).HasMaxLength(250);
+            entity.Property(t =>
+                t.ReceiptContentType).HasMaxLength(20);
         });
     }
 }

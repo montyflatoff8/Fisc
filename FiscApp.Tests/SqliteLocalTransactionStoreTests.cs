@@ -1,5 +1,9 @@
+using FiscApp.Models.Api;
+using FiscApp.Services.Interfaces;
 using FiscApp.Services.Offline;
 using FiscApp.Tests.Helpers;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace FiscApp.Tests;
 
@@ -14,7 +18,8 @@ public class SqliteLocalTransactionStoreTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        _store = new SqliteLocalTransactionStore(_databasePath);
+        _store = OpenStore();
+
         return Task.CompletedTask;
     }
 
@@ -24,17 +29,26 @@ public class SqliteLocalTransactionStoreTests : IAsyncLifetime
         File.Delete(_databasePath);
     }
 
+    private SqliteLocalTransactionStore OpenStore()
+    {
+        SqliteLocalTransactionStore store = new SqliteLocalTransactionStore(_databasePath,
+            NullLogger<SqliteLocalTransactionStore>.Instance);
+
+        return store;
+    }
+
     [Fact]
     public async Task CachedTransactions_SurviveReopening()
     {
         await _store.ReplaceCachedTransactionsAsync([Api.Dto(1, "Coffee", 4.50m), Api.Dto(2, "Rent", 1234.56m, hasReceipt: true)]);
         await _store.CloseAsync();
 
-        _store = new SqliteLocalTransactionStore(_databasePath);
-        var cached = await _store.GetCachedTransactionsAsync();
+        _store = OpenStore();
+        IReadOnlyList<TransactionDto> cached = await _store.GetCachedTransactionsAsync();
 
         Assert.Equal(2, cached.Count);
-        var rent = cached.Single(t => t.Id == 2);
+        TransactionDto rent = cached.Single(t =>
+            t.Id == 2);
         Assert.Equal(1234.56m, rent.Amount);   // money keeps its exact value
         Assert.True(rent.HasReceipt);
     }
@@ -46,14 +60,16 @@ public class SqliteLocalTransactionStoreTests : IAsyncLifetime
 
         await _store.ReplaceCachedTransactionsAsync([Api.Dto(3)]);
 
-        Assert.Equal([3], (await _store.GetCachedTransactionsAsync()).Select(t => t.Id));
+        IReadOnlyList<TransactionDto> cached = await _store.GetCachedTransactionsAsync();
+        Assert.Equal([3], cached.Select(t =>
+            t.Id));
     }
 
     [Fact]
     public async Task PendingChanges_KeepTheirOrderAndCanBeUpdatedAndRemoved()
     {
-        var first = new PendingChange { Kind = ChangeKind.Create, TransactionId = -1, PayloadJson = "{}" };
-        var second = new PendingChange { Kind = ChangeKind.Delete, TransactionId = 7 };
+        PendingChange first = new PendingChange { Kind = ChangeKind.Create, TransactionId = -1, PayloadJson = "{}" };
+        PendingChange second = new PendingChange { Kind = ChangeKind.Delete, TransactionId = 7 };
         await _store.AddPendingChangeAsync(first);
         await _store.AddPendingChangeAsync(second);
 
@@ -62,7 +78,7 @@ public class SqliteLocalTransactionStoreTests : IAsyncLifetime
         await _store.UpdatePendingChangeAsync(first);
         await _store.RemovePendingChangeAsync(second);
 
-        var change = Assert.Single(await _store.GetPendingChangesAsync());
+        PendingChange change = Assert.Single(await _store.GetPendingChangesAsync());
         Assert.Equal(ChangeKind.Create, change.Kind);
         Assert.Equal(ChangeStatus.NeedsAttention, change.Status);
         Assert.Equal("Duplicate", change.Error);
@@ -71,12 +87,12 @@ public class SqliteLocalTransactionStoreTests : IAsyncLifetime
     [Fact]
     public async Task QueuedChanges_AreMergedInSqlite()
     {
-        var sync = new SyncService(_store, new Moq.Mock<FiscApp.Services.Interfaces.ITransactionApiClient>().Object);
+        SyncService sync = new SyncService(_store, new Mock<ITransactionApiClient>().Object, NullLogger<SyncService>.Instance);
 
-        var tempId = await sync.QueueCreateAsync(Api.Write("Taxi"));
+        int tempId = await sync.QueueCreateAsync(Api.Write("Taxi"));
         await sync.QueueUpdateAsync(tempId, Api.Write("Taxi home"));
 
-        var change = Assert.Single(await _store.GetPendingChangesAsync());
+        PendingChange change = Assert.Single(await _store.GetPendingChangesAsync());
         Assert.Contains("Taxi home", change.PayloadJson);
     }
 }

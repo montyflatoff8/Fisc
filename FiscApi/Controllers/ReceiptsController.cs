@@ -7,7 +7,7 @@ namespace FiscApi.Controllers;
 /// <summary>
 /// Receipt photo for one transaction: api/transactions/{id}/receipt.
 /// Upload and delete need a token (same "TransactionWrite" policy as other writes);
-/// reading is public, like GET api/transactions.
+/// reading is public, like GET api/transactions. Logging happens in ReceiptService.
 /// </summary>
 [ApiController]
 [Route("api/transactions/{id:int}/receipt")]
@@ -35,10 +35,10 @@ public class ReceiptsController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Upload(int id, IFormFile file, CancellationToken cancellationToken)
     {
-        await using var content = file.OpenReadStream();
-        var result = await _service.UploadAsync(id, content, file.Length, file.ContentType, cancellationToken);
+        await using Stream content = file.OpenReadStream();
+        ReceiptUploadResult result = await _service.UploadAsync(id, content, file.Length, file.ContentType, cancellationToken);
 
-        return result.Outcome switch
+        IActionResult response = result.Outcome switch
         {
             ReceiptUploadOutcome.Success => NoContent(),
             ReceiptUploadOutcome.NotFound => NotFound(),
@@ -47,6 +47,8 @@ public class ReceiptsController : ControllerBase
                 new Dictionary<string, string[]> { ["file"] = [result.Error!] })),
             _ => throw new InvalidOperationException($"Unexpected outcome: {result.Outcome}")
         };
+
+        return response;
     }
 
 
@@ -57,10 +59,14 @@ public class ReceiptsController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get(int id, CancellationToken cancellationToken)
     {
-        var receipt = await _service.GetAsync(id, cancellationToken);
+        ReceiptFile? receipt = await _service.GetAsync(id, cancellationToken);
 
         // File() disposes the stream once the response has been sent.
-        return receipt is null ? NotFound() : File(receipt.Content, receipt.ContentType);
+        IActionResult response = receipt is null
+            ? NotFound()
+            : File(receipt.Content, receipt.ContentType);
+
+        return response;
     }
 
 
@@ -72,7 +78,12 @@ public class ReceiptsController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var outcome = await _service.DeleteAsync(id, cancellationToken);
-        return outcome == ServiceOutcome.Success ? NoContent() : NotFound();
+        ServiceOutcome outcome = await _service.DeleteAsync(id, cancellationToken);
+
+        IActionResult response = outcome == ServiceOutcome.Success
+            ? NoContent()
+            : NotFound();
+
+        return response;
     }
 }

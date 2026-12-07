@@ -32,13 +32,21 @@ namespace FiscApp.Models
         public string Name
         {
             get => name;
-            set { name = value; OnPropertyChanged(); }
+            set
+            {
+                name = value;
+                OnPropertyChanged();
+            }
         }
 
         public decimal MonthlyLimit
         {
             get => monthlyLimit;
-            set { monthlyLimit = value; OnPropertyChanged(); }
+            set
+            {
+                monthlyLimit = value;
+                OnPropertyChanged();
+            }
         }
 
         // Notifies listeners (BudgetViewModel/ReportsViewModel) so they recompute when a

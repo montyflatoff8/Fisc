@@ -14,12 +14,16 @@ public static class DevCertificateHandler
 {
     public static HttpMessageHandler Create()
     {
-        var handler = new HttpClientHandler();
+        HttpClientHandler handler = new HttpClientHandler();
 
         if (DeviceInfo.Platform == DevicePlatform.Android)
         {
             handler.ServerCertificateCustomValidationCallback = (_, cert, _, errors) =>
-                cert?.Issuer == "CN=localhost" || errors == SslPolicyErrors.None;
+            {
+                bool trusted = cert?.Issuer == "CN=localhost" || errors == SslPolicyErrors.None;
+
+                return trusted;
+            };
         }
 
         return handler;

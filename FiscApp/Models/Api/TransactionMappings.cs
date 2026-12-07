@@ -13,11 +13,11 @@ public static class TransactionMappings
     /// </summary>
     public static Transaction ToModel(this TransactionDto dto, Func<string, BudgetCategory?> resolveCategory)
     {
-        var type = Enum.TryParse<TransactionType>(dto.Type, ignoreCase: true, out var parsed)
+        TransactionType type = Enum.TryParse<TransactionType>(dto.Type, ignoreCase: true, out TransactionType parsed)
             ? parsed
             : TransactionType.Expense;
 
-        return new Transaction
+        Transaction transaction = new Transaction
         {
             Id = dto.Id,
             Date = dto.Date,
@@ -31,14 +31,25 @@ public static class TransactionMappings
             Notes = dto.Notes,
             HasReceipt = dto.HasReceipt
         };
+
+        return transaction;
     }
 
     /// <summary>App -> API body for POST/PUT. Enum becomes its name, the category object becomes its name.</summary>
-    public static TransactionWriteDto ToWriteDto(this Transaction transaction) => new(
-        transaction.Date,
-        transaction.Amount,
-        transaction.Type.ToString(),
-        transaction.Type == TransactionType.Expense ? transaction.Category?.Name : null,
-        transaction.Description,
-        transaction.Notes);
+    public static TransactionWriteDto ToWriteDto(this Transaction transaction)
+    {
+        string? category = transaction.Type == TransactionType.Expense
+            ? transaction.Category?.Name
+            : null;
+
+        TransactionWriteDto dto = new TransactionWriteDto(
+            transaction.Date,
+            transaction.Amount,
+            transaction.Type.ToString(),
+            category,
+            transaction.Description,
+            transaction.Notes);
+
+        return dto;
+    }
 }

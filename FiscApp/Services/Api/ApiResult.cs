@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.Services.Api;
 
@@ -24,7 +25,8 @@ public class ApiResult
     public string ErrorMessage => StatusCode switch
     {
         400 when Problem?.Errors is { Count: > 0 } errors =>
-            string.Join("\n", errors.Values.SelectMany(messages => messages)),
+            string.Join("\n", errors.Values.SelectMany(messages =>
+                messages)),
         400 => Problem?.Title ?? "Some of the values aren't valid.",
         401 => "Please log in to make changes.",
         404 => "That transaction no longer exists.",
@@ -33,10 +35,19 @@ public class ApiResult
         _ => Problem?.Title ?? $"Request failed ({StatusCode})."
     };
 
-    public static ApiResult Success(int statusCode) => new() { IsSuccess = true, StatusCode = statusCode };
+    public static ApiResult Success(int statusCode)
+    {
+        ApiResult result = new ApiResult { IsSuccess = true, StatusCode = statusCode };
 
-    public static ApiResult Failure(int statusCode, ApiProblem? problem) =>
-        new() { IsSuccess = false, StatusCode = statusCode, Problem = problem };
+        return result;
+    }
+
+    public static ApiResult Failure(int statusCode, ApiProblem? problem)
+    {
+        ApiResult result = new ApiResult { IsSuccess = false, StatusCode = statusCode, Problem = problem };
+
+        return result;
+    }
 }
 
 /// <summary>Same as ApiResult, plus the response body on success (e.g. the created transaction).</summary>
@@ -44,11 +55,19 @@ public class ApiResult<T> : ApiResult
 {
     public T? Value { get; init; }
 
-    public static ApiResult<T> Success(int statusCode, T value) =>
-        new() { IsSuccess = true, StatusCode = statusCode, Value = value };
+    public static ApiResult<T> Success(int statusCode, T value)
+    {
+        ApiResult<T> result = new ApiResult<T> { IsSuccess = true, StatusCode = statusCode, Value = value };
 
-    public static new ApiResult<T> Failure(int statusCode, ApiProblem? problem) =>
-        new() { IsSuccess = false, StatusCode = statusCode, Problem = problem };
+        return result;
+    }
+
+    public static new ApiResult<T> Failure(int statusCode, ApiProblem? problem)
+    {
+        ApiResult<T> result = new ApiResult<T> { IsSuccess = false, StatusCode = statusCode, Problem = problem };
+
+        return result;
+    }
 }
 
 /// <summary>
@@ -67,19 +86,27 @@ public class ApiProblem
 public static class ApiJson
 {
     // Web defaults = camelCase names on the wire + case-insensitive reading, matching the API.
-    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions Options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
     // A 401 has an empty body and a 500 may not be JSON, so this returns null instead of throwing.
-    public static async Task<ApiProblem?> ReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    public static async Task<ApiProblem?> ReadProblemAsync(HttpResponseMessage response, ILogger logger,
+        CancellationToken cancellationToken)
     {
+        ApiProblem? problem = null;
+
         try
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            return string.IsNullOrWhiteSpace(body) ? null : JsonSerializer.Deserialize<ApiProblem>(body, Options);
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                problem = JsonSerializer.Deserialize<ApiProblem>(body, Options);
+            }
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return null;
+            logger.LogDebug(ex, "Error response {StatusCode} had no problem-details body", (int)response.StatusCode);
         }
+
+        return problem;
     }
 }

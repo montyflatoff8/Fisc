@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using FiscApp.Models;
 using FiscApp.Services;
 using FiscApp.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace FiscApp.ViewModels;
 
@@ -14,11 +15,12 @@ namespace FiscApp.ViewModels;
 /// Previous/Next commands to look at other months) — the "genuinely monthly" calculation the
 /// assignment feedback asked for. CategoryProgress is rebuilt from scratch by RefreshProgress()
 /// any time a transaction or category changes, the same pattern ReportsViewModel already used
-/// for its charts.
+/// for its charts. Logs counts only - never category names or limits.
 /// </summary>
 public partial class BudgetViewModel : BaseViewModel
 {
     private readonly IFinanceDataStore store;
+    private readonly ILogger<BudgetViewModel> logger;
 
     [ObservableProperty]
     private string newCategoryName = string.Empty;
@@ -28,20 +30,24 @@ public partial class BudgetViewModel : BaseViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MonthLabel))]
-    private DateTime selectedMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime selectedMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
 
     public string MonthLabel => SelectedMonth.ToString("MMMM yyyy");
 
-    public ObservableCollection<BudgetProgress> CategoryProgress { get; } = new();
+    public ObservableCollection<BudgetProgress> CategoryProgress { get; } = new ObservableCollection<BudgetProgress>();
 
-    public BudgetViewModel(IFinanceDataStore store)
+    public BudgetViewModel(IFinanceDataStore store, ILogger<BudgetViewModel> logger)
     {
         this.store = store;
+        this.logger = logger;
 
         RefreshProgress();
 
         // Recompute whenever a transaction or category is added, removed or replaced.
-        store.Transactions.CollectionChanged += (_, _) => RefreshProgress();
+        store.Transactions.CollectionChanged += (_, _) =>
+        {
+            RefreshProgress();
+        };
         store.Categories.CollectionChanged += (_, _) =>
         {
             SubscribeToCategoryChanges();
@@ -55,64 +61,79 @@ public partial class BudgetViewModel : BaseViewModel
     // in ReportsViewModel.
     private void SubscribeToCategoryChanges()
     {
-        foreach (var category in store.Categories)
+        foreach (BudgetCategory category in store.Categories)
         {
             category.PropertyChanged -= OnCategoryPropertyChanged;
             category.PropertyChanged += OnCategoryPropertyChanged;
         }
     }
 
-    private void OnCategoryPropertyChanged(object? sender, PropertyChangedEventArgs e) => RefreshProgress();
+    private void OnCategoryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        RefreshProgress();
+    }
 
     // Rebuilds one BudgetProgress row per category for SelectedMonth.
     private void RefreshProgress()
     {
         CategoryProgress.Clear();
-        foreach (var category in store.Categories)
+        foreach (BudgetCategory category in store.Categories)
         {
-            var spent = store.GetSpentAmount(category, SelectedMonth);
+            decimal spent = store.GetSpentAmount(category, SelectedMonth);
             CategoryProgress.Add(new BudgetProgress { Category = category, AmountSpent = spent });
         }
+
+        logger.LogDebug("Budget progress rebuilt for {Month:yyyy-MM}: {Count} categories", SelectedMonth, CategoryProgress.Count);
     }
 
     // Generated hook: runs after SelectedMonth changes (the < / > buttons), so the list
     // immediately shows the new month's totals.
-    partial void OnSelectedMonthChanged(DateTime value) => RefreshProgress();
+    partial void OnSelectedMonthChanged(DateTime value)
+    {
+        RefreshProgress();
+    }
 
     [RelayCommand]
-    private void PreviousMonth() => SelectedMonth = SelectedMonth.AddMonths(-1);
+    private void PreviousMonth()
+    {
+        SelectedMonth = SelectedMonth.AddMonths(-1);
+    }
 
     [RelayCommand]
-    private void NextMonth() => SelectedMonth = SelectedMonth.AddMonths(1);
+    private void NextMonth()
+    {
+        SelectedMonth = SelectedMonth.AddMonths(1);
+    }
 
     // Validates the name/limit fields, adds the category to the shared store, then clears
     // the inputs. The CollectionChanged subscription above refreshes the list.
     [RelayCommand]
     private async Task AddCategory()
     {
+        decimal limit = 0;
+
         if (string.IsNullOrWhiteSpace(NewCategoryName))
         {
             await ShowAlertAsync("Missing Name", "Please enter a category name.");
-            return;
         }
-
         // Requirement: reject a limit of zero or less — a $0 or negative budget isn't meaningful.
-        if (!decimal.TryParse(NewCategoryLimitText, out var limit) || limit <= 0)
+        else if (!decimal.TryParse(NewCategoryLimitText, out limit) || limit <= 0)
         {
             await ShowAlertAsync("Invalid Limit", "Please enter a monthly limit greater than zero.");
-            return;
         }
-
-        if (store.Categories.Any(c => string.Equals(c.Name, NewCategoryName.Trim(), StringComparison.OrdinalIgnoreCase)))
+        else if (store.Categories.Any(c =>
+                     string.Equals(c.Name, NewCategoryName.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             await ShowAlertAsync("Duplicate Category", "A category with that name already exists.");
-            return;
         }
+        else
+        {
+            store.Categories.Add(new BudgetCategory(NewCategoryName.Trim(), limit));
+            logger.LogInformation("Added a budget category; {Count} categories now", store.Categories.Count);
 
-        store.Categories.Add(new BudgetCategory(NewCategoryName.Trim(), limit));
-
-        NewCategoryName = string.Empty;
-        NewCategoryLimitText = string.Empty;
+            NewCategoryName = string.Empty;
+            NewCategoryLimitText = string.Empty;
+        }
     }
 
     /// <summary>
@@ -125,7 +146,7 @@ public partial class BudgetViewModel : BaseViewModel
     [RelayCommand]
     private async Task EditLimit(BudgetProgress progress)
     {
-        var input = await ShowPromptAsync(
+        string? input = await ShowPromptAsync(
             $"Edit {progress.Name} Limit",
             "New monthly limit:",
             progress.MonthlyLimit.ToString("0.##"));
@@ -133,16 +154,17 @@ public partial class BudgetViewModel : BaseViewModel
         // null = user pressed Cancel.
         if (input is null)
         {
-            return;
+            logger.LogDebug("Edit limit cancelled");
         }
-
-        if (!decimal.TryParse(input, out var limit) || limit <= 0)
+        else if (!decimal.TryParse(input, out decimal limit) || limit <= 0)
         {
             await ShowAlertAsync("Invalid Limit", "Please enter a monthly limit greater than zero.");
-            return;
         }
-
-        progress.Category.MonthlyLimit = limit;
+        else
+        {
+            progress.Category.MonthlyLimit = limit;
+            logger.LogInformation("Budget limit changed");
+        }
     }
 
     /// <summary>
@@ -154,12 +176,15 @@ public partial class BudgetViewModel : BaseViewModel
     {
         if (store.CategoryHasTransactions(progress.Category))
         {
+            logger.LogInformation("Category delete blocked: it still has transactions");
             await ShowAlertAsync(
                 "Can't Delete Category",
                 $"\"{progress.Name}\" still has transactions linked to it. Delete or reassign those transactions first.");
-            return;
         }
-
-        store.Categories.Remove(progress.Category);
+        else
+        {
+            store.Categories.Remove(progress.Category);
+            logger.LogInformation("Deleted a budget category; {Count} categories now", store.Categories.Count);
+        }
     }
 }

@@ -1,4 +1,4 @@
-﻿using FiscApi.DTOs;
+using FiscApi.DTOs;
 using FiscApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +8,7 @@ namespace FiscApi.Controllers;
 /// <summary>
 /// HTTP endpoints for transactions. Each action calls the service once and maps the result
 /// to a status code. No file access or business rules here; unexpected errors are handled
-/// by UseExceptionHandler in Program.cs, so there's no try/catch.
+/// by UseExceptionHandler in Program.cs, so there's no try/catch. Logging happens in TransactionService.
 /// </summary>
 [ApiController]
 [Route("api/transactions")]
@@ -32,8 +32,10 @@ public class TransactionsController : ControllerBase
         [FromQuery] string? category,
         CancellationToken cancellationToken)
     {
-        var transactions = await _service.GetAllAsync(type, category, cancellationToken);
-        return Ok(transactions);
+        IReadOnlyList<TransactionResponse> transactions = await _service.GetAllAsync(type, category, cancellationToken);
+        ActionResult<IReadOnlyList<TransactionResponse>> response = Ok(transactions);
+
+        return response;
     }
 
 
@@ -44,8 +46,12 @@ public class TransactionsController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TransactionResponse>> GetById(int id, CancellationToken cancellationToken)
     {
-        var transaction = await _service.GetByIdAsync(id, cancellationToken);
-        return transaction is null ? NotFound() : Ok(transaction);
+        TransactionResponse? transaction = await _service.GetByIdAsync(id, cancellationToken);
+        ActionResult<TransactionResponse> response = transaction is null
+            ? NotFound()
+            : Ok(transaction);
+
+        return response;
     }
 
 
@@ -60,15 +66,17 @@ public class TransactionsController : ControllerBase
         TransactionRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await _service.CreateAsync(request, cancellationToken);
+        ServiceResult<TransactionResponse> result = await _service.CreateAsync(request, cancellationToken);
 
-        return result.Outcome switch
+        ActionResult<TransactionResponse> response = result.Outcome switch
         {
             // 201 + Location header pointing at GET /api/transactions/{id}
             ServiceOutcome.Success => CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value),
             ServiceOutcome.Duplicate => DuplicateProblem(),
             _ => throw new InvalidOperationException($"Unexpected outcome: {result.Outcome}")
         };
+
+        return response;
     }
 
 
@@ -85,15 +93,17 @@ public class TransactionsController : ControllerBase
         TransactionRequest request,
         CancellationToken cancellationToken)
     {
-        var outcome = await _service.UpdateAsync(id, request, cancellationToken);
+        ServiceOutcome outcome = await _service.UpdateAsync(id, request, cancellationToken);
 
-        return outcome switch
+        IActionResult response = outcome switch
         {
             ServiceOutcome.Success => NoContent(),
             ServiceOutcome.NotFound => NotFound(),
             ServiceOutcome.Duplicate => DuplicateProblem(),
             _ => throw new InvalidOperationException($"Unexpected outcome: {outcome}")
         };
+
+        return response;
     }
 
 
@@ -105,13 +115,22 @@ public class TransactionsController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var outcome = await _service.DeleteAsync(id, cancellationToken);
-        return outcome == ServiceOutcome.Success ? NoContent() : NotFound();
+        ServiceOutcome outcome = await _service.DeleteAsync(id, cancellationToken);
+        IActionResult response = outcome == ServiceOutcome.Success
+            ? NoContent()
+            : NotFound();
+
+        return response;
     }
 
     // 409 body for the duplicate-transaction business rule, in problem-details format.
-    private ObjectResult DuplicateProblem() => Problem(
-        title: "Duplicate transaction",
-        detail: "A transaction with the same date, amount, and description already exists.",
-        statusCode: StatusCodes.Status409Conflict);
+    private ObjectResult DuplicateProblem()
+    {
+        ObjectResult problem = Problem(
+            title: "Duplicate transaction",
+            detail: "A transaction with the same date, amount, and description already exists.",
+            statusCode: StatusCodes.Status409Conflict);
+
+        return problem;
+    }
 }

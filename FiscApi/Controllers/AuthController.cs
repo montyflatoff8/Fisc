@@ -8,6 +8,7 @@ namespace FiscApi.Controllers;
 /// <summary>
 /// Login: trade a username + password for a JWT. The client then sends that token as
 /// "Authorization: Bearer &lt;token&gt;" on every POST/PUT/DELETE.
+/// Logs outcomes only: never the username, password or token.
 /// </summary>
 [ApiController]
 [Route("api/auth")]
@@ -32,23 +33,26 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public IActionResult Login(LoginRequest request)
     {
+        IActionResult response;
+
         // Same 401 for "no such user" and "wrong password", so attackers can't discover usernames.
-        if (!_userStore.TryGetUser(request.Username!, out var user) ||
+        if (!_userStore.TryGetUser(request.Username!, out DemoUser user) ||
             !_userStore.VerifyPassword(user, request.Password!))
         {
-            // Log the username tried, NEVER the password (people often type a real password by mistake).
-            _logger.LogWarning("Failed login for username {Username}", request.Username);
-            return Unauthorized();
+            _logger.LogWarning("Failed login attempt");
+            response = Unauthorized();
+        }
+        else
+        {
+            (string token, int expiresIn) = _tokenService.GenerateToken(user);
+            _logger.LogInformation("Login succeeded");
+
+            // Tokens are credentials: tell browsers/proxies not to cache this response.
+            Response.Headers.CacheControl = "no-store";
+            response = Ok(new LoginResponse { AccessToken = token, TokenType = "Bearer", ExpiresIn = expiresIn });
         }
 
-        var (token, expiresIn) = _tokenService.GenerateToken(user);
-
-        // The token is a credential too - log that one was issued, not the token itself.
-        _logger.LogInformation("User {Username} logged in", user.Username);
-
-        // Tokens are credentials: tell browsers/proxies not to cache this response.
-        Response.Headers.CacheControl = "no-store";
-        return Ok(new LoginResponse { AccessToken = token, TokenType = "Bearer", ExpiresIn = expiresIn });
+        return response;
     }
 
     // GET /api/auth/me  - handy for checking a token in Postman.
@@ -56,5 +60,10 @@ public class AuthController : ControllerBase
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public IActionResult Me() => Ok(new { username = User.Identity?.Name });
+    public IActionResult Me()
+    {
+        IActionResult response = Ok(new { username = User.Identity?.Name });
+
+        return response;
+    }
 }

@@ -17,7 +17,7 @@ namespace FiscApp
     {
         public static MauiApp CreateMauiApp()
         {
-            var builder = MauiApp.CreateBuilder();
+            MauiAppBuilder builder = MauiApp.CreateBuilder();
             builder
                 .UseMauiApp<App>()
                 // LiveCharts2: SkiaSharp rendering engine + chart controls for XAML.
@@ -54,8 +54,14 @@ namespace FiscApp
 
             // OFFLINE SAVE + SYNC (Feature 2)
             // One SQLite database file in the app's private storage, shared by the whole app.
-            builder.Services.AddSingleton<ILocalTransactionStore>(_ =>
-                new SqliteLocalTransactionStore(Path.Combine(FileSystem.AppDataDirectory, "fisc.db3")));
+            builder.Services.AddSingleton<ILocalTransactionStore>(services =>
+            {
+                SqliteLocalTransactionStore store = new SqliteLocalTransactionStore(
+                    Path.Combine(FileSystem.AppDataDirectory, "fisc.db3"),
+                    services.GetRequiredService<ILogger<SqliteLocalTransactionStore>>());
+
+                return store;
+            });
             // Singleton: the sync queue and its "one sync at a time" lock must be shared.
             builder.Services.AddSingleton<ISyncService, SyncService>();
             builder.Services.AddSingleton<IConnectivityService, ConnectivityService>();
@@ -78,7 +84,9 @@ namespace FiscApp
             builder.Logging.AddDebug();
 #endif
 
-            return builder.Build();
+            MauiApp app = builder.Build();
+
+            return app;
         }
 
         // Shared setup for every HttpClient that talks to FiscApi: base address, short timeout,

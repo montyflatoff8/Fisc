@@ -16,7 +16,7 @@ namespace FiscApp
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
-            var window = new Window(new AppShell());
+            Window window = new Window(new AppShell());
 
             // DYNAMIC RESOURCES: pick the day or night palette based on the current time, and
             // keep re-checking on a timer so the UI switches live at 6 am / 8 pm.
