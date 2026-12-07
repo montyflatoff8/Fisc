@@ -1,0 +1,99 @@
+# CI for Fisc: runs on every pull request and every push to main.
+#   1. "Test"            - builds FiscApi and runs FiscApi.Tests (unit + in-memory integration
+#                          tests) and FiscApp.Tests (offline save/sync with a real SQLite file).
+#   2. "Build (Android)" - compiles the MAUI app for Android, so a XAML or C# error in the app
+#                          itself (which the test projects don't compile) still fails the check.
+# No secrets are needed: the API tests use test-only settings (see FiscApiFactory), never
+# User Secrets, SQL Server or Docker.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run that's still going for the old commit.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test FiscApi
+        run: >
+          dotnet test FiscApi.Tests/FiscApi.Tests.csproj
+          --configuration Release
+          --logger "trx;LogFileName=FiscApi.Tests.trx"
+          --results-directory TestResults
+
+      - name: Test FiscApp (offline sync)
+        run: >
+          dotnet test FiscApp.Tests/FiscApp.Tests.csproj
+          --configuration Release
+          --logger "trx;LogFileName=FiscApp.Tests.trx"
+          --results-directory TestResults
+
+      # Kept for a week, so a failing test's details can be downloaded from the run page.
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          retention-days: 7
+
+  android:
+    name: Build (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The Android build tools need JDK 17.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: microsoft
+          java-version: "17"
+
+      - name: Install the MAUI Android workload
+        run: dotnet workload install maui-android
+
+      # Downloads the Android platform/build-tools versions this .NET release needs, if the
+      # runner's preinstalled SDK doesn't already have them.
+      - name: Install Android dependencies
+        run: >
+          dotnet build FiscApp/FiscApp.csproj
+          -t:InstallAndroidDependencies
+          -f net10.0-android
+          -p:AndroidSdkDirectory="$ANDROID_HOME"
+          -p:AcceptAndroidSDKLicenses=True
+
+      # Debug, like the builds deployed to the emulator. On Linux the project only targets Android.
+      - name: Build FiscApp
+        run: >
+          dotnet build FiscApp/FiscApp.csproj
+          -f net10.0-android
+          --configuration Debug
+          -p:AndroidSdkDirectory="$ANDROID_HOME"
